@@ -16,7 +16,7 @@ export const batchUiStyles: Record<string, React.CSSProperties> = {
     padding: '12px 14px',
     borderRadius: 16,
     border: '1px solid rgba(255,255,255,0.08)',
-    background: 'linear-gradient(180deg, rgba(59,130,246,0.08), rgba(249,115,22,0.05))',
+    background: 'linear-gradient(180deg, rgba(168,85,247,0.08), rgba(249,115,22,0.05))',
     flexWrap: 'wrap',
     minWidth: 0,
   },
@@ -33,9 +33,9 @@ export const crossBorderStyles: Record<string, React.CSSProperties> = {
   notice: {
     padding: '11px 12px',
     borderRadius: 14,
-    color: '#bfdbfe',
-    background: 'rgba(37,99,235,0.10)',
-    border: '1px solid rgba(96,165,250,0.18)',
+    color: '#e9d5ff',
+    background: 'rgba(168,85,247,0.10)',
+    border: '1px solid rgba(192,132,252,0.20)',
     fontSize: 12,
     lineHeight: 1.6,
   },
@@ -55,9 +55,9 @@ export const crossBorderStyles: Record<string, React.CSSProperties> = {
     gap: 10,
     padding: '10px 12px',
     borderRadius: 14,
-    background: 'rgba(59,130,246,0.10)',
-    border: '1px solid rgba(96,165,250,0.18)',
-    color: '#dbeafe',
+    background: 'rgba(168,85,247,0.10)',
+    border: '1px solid rgba(192,132,252,0.20)',
+    color: '#f3e8ff',
     fontSize: 12,
     lineHeight: 1.6,
     flexWrap: 'wrap',
@@ -149,9 +149,9 @@ export const crossBorderModalStyles: Record<string, React.CSSProperties> = {
     color: '#94a3b8',
     fontSize: 12,
   },
-  refName: { fontSize: 11, color: '#93c5fd', maxWidth: 104, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center' as const },
+  refName: { fontSize: 11, color: '#d8b4fe', maxWidth: 104, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center' as const },
   prompt: { height: 150, maxHeight: 150, width: '100%', overflowY: 'auto', resize: 'vertical' },
-  status: { color: '#bfdbfe', fontSize: 12, textAlign: 'center' as const, fontWeight: 600 },
+  status: { color: '#e9d5ff', fontSize: 12, textAlign: 'center' as const, fontWeight: 600 },
   actions: { display: 'flex', justifyContent: 'center' },
   error: { color: '#fca5a5', fontSize: 12, marginTop: 8, lineHeight: 1.5 },
 };
@@ -170,7 +170,7 @@ export const globalTechCss = `
   *::-webkit-scrollbar-track { background: rgba(255,255,255,0.035); border-radius: 999px; }
   *::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(249,115,22,0.72), rgba(59,130,246,0.52)); border-radius: 999px; border: 2px solid rgba(0,0,0,0.18); }
   *::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, rgba(249,115,22,0.95), rgba(96,165,250,0.72)); }
-  .sanhe-tech-select, select.select { appearance: none; -webkit-appearance: none; background-color: rgba(6,10,18,0.72) !important; background-image: linear-gradient(135deg, rgba(249,115,22,0.12), rgba(59,130,246,0.08)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; padding-right: 42px !important; border: 1px solid rgba(148,163,184,0.24) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.025), 0 12px 26px rgba(0,0,0,0.18); }
+  .sanhe-tech-select, select.select { appearance: none; -webkit-appearance: none; background-color: rgba(6,10,18,0.72) !important; background-image: linear-gradient(135deg, rgba(249,115,22,0.12), rgba(168,85,247,0.08)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; padding-right: 42px !important; border: 1px solid rgba(148,163,184,0.24) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.025), 0 12px 26px rgba(0,0,0,0.18); }
   .sanhe-tech-select:focus, select.select:focus { border-color: rgba(249,115,22,0.56) !important; box-shadow: 0 0 0 3px rgba(249,115,22,0.15), 0 18px 40px rgba(0,0,0,0.28) !important; }
   option { background: #101010; color: #f8fafc; }
 
@@ -220,15 +220,15 @@ export const controlStyles: Record<string, React.CSSProperties> = {
     gap: 10,
     padding: 12,
     borderRadius: 16,
-    background: 'linear-gradient(180deg, rgba(59,130,246,0.07), rgba(249,115,22,0.045))',
+    background: 'linear-gradient(180deg, rgba(168,85,247,0.07), rgba(249,115,22,0.045))',
     border: '1px solid rgba(255,255,255,0.10)',
   },
   outputHint: {
     padding: '9px 12px',
     borderRadius: 12,
-    color: '#bfdbfe',
-    background: 'rgba(37,99,235,0.10)',
-    border: '1px solid rgba(96,165,250,0.16)',
+    color: '#e9d5ff',
+    background: 'rgba(168,85,247,0.10)',
+    border: '1px solid rgba(192,132,252,0.18)',
     fontSize: 12,
     lineHeight: 1.5,
   },
@@ -275,7 +275,7 @@ export const historyStyles: Record<string, React.CSSProperties> = {
     border: '1px solid rgba(255,255,255,0.10)',
   },
   blockTitle: {
-    color: '#dbeafe',
+    color: '#f3e8ff',
     fontSize: 13,
     fontWeight: 900,
     marginBottom: 10,
@@ -288,7 +288,7 @@ export const historyStyles: Record<string, React.CSSProperties> = {
     marginBottom: 8,
   },
   meta: {
-    color: '#93c5fd',
+    color: '#d8b4fe',
     fontSize: 11,
     marginBottom: 6,
   },
@@ -361,9 +361,9 @@ export const settingsStyles: Record<string, React.CSSProperties> = {
   badge: {
     padding: '5px 8px',
     borderRadius: 999,
-    background: 'rgba(37,99,235,0.26)',
-    border: '1px solid rgba(96,165,250,0.28)',
-    color: '#dbeafe',
+    background: 'rgba(168,85,247,0.26)',
+    border: '1px solid rgba(192,132,252,0.30)',
+    color: '#f3e8ff',
     fontSize: 11,
     fontWeight: 900,
     whiteSpace: 'nowrap',
@@ -652,7 +652,7 @@ export const previewStyles: Record<string, React.CSSProperties> = {
   },
   fileName: {
     fontSize: 12,
-    color: '#dbeafe',
+    color: '#f3e8ff',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -890,7 +890,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     border: '1px solid rgba(96,165,250,0.36)',
     borderRadius: 7,
     padding: '4px 7px',
-    color: '#dbeafe',
+    color: '#f3e8ff',
     background: 'rgba(30,64,175,0.82)',
     fontSize: 11,
     cursor: 'pointer',
@@ -910,7 +910,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     padding: '3px 6px',
     borderRadius: 999,
     background: 'rgba(37,99,235,0.84)',
-    color: '#dbeafe',
+    color: '#f3e8ff',
     fontSize: 10,
     fontWeight: 800,
   },
@@ -1000,7 +1000,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
   },
   cardText: {
     padding: '10px 4px 2px',
-    color: '#bfdbfe',
+    color: '#e9d5ff',
     fontSize: 12,
     lineHeight: 1.5,
     wordBreak: 'break-word',
@@ -1140,7 +1140,7 @@ export const modalStyles: Record<string, React.CSSProperties> = {
   toolBtn: {
     border: '1px solid rgba(255,255,255,0.16)',
     background: '#1f2937',
-    color: '#dbeafe',
+    color: '#f3e8ff',
     borderRadius: 10,
     padding: '8px 12px',
     cursor: 'pointer',

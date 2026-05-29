@@ -5,13 +5,13 @@
  * 状态全部由 page.tsx 集中管理，通过 props 注入。
  */
 
-import type React from 'react';
+import React from 'react';
 import type { RefImage } from '../../_shared/types';
 import { controlStyles } from '../../_shared/styles';
 import { PrettyUpload } from '../../_components/PrettyUpload';
 import { ImagePreviewList } from '../../_components/ImagePreviewList';
 
-export function ImageToImageTab({
+export const ImageToImageTab = React.memo(function ImageToImageTab({
   commonRefs,
   setCommonRefs,
   removeCommonRef,
@@ -95,4 +95,4 @@ export function ImageToImageTab({
       </button>
     </section>
   );
-}
+});

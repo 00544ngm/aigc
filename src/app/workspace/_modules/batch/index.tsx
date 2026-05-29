@@ -4,12 +4,12 @@
  * 多个图位，每个图位有独立名称、参考图、prompt。可勾选/全选/批量生图。
  */
 
-import type React from 'react';
+import React from 'react';
 import type { BatchSlot } from '../../_shared/types';
 import { batchUiStyles, previewStyles } from '../../_shared/styles';
 import { PrettyUpload } from '../../_components/PrettyUpload';
 
-export function BatchTab({
+export const BatchTab = React.memo(function BatchTab({
   batchSlots,
   setBatchSlots,
   selectedBatchIndexes,
@@ -156,4 +156,4 @@ export function BatchTab({
       </div>
     </section>
   );
-}
+});

@@ -1,9 +1,10 @@
 'use client';
 
+import React from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useRouter } from 'next/navigation';
 
-export function Header({ title, role }: { title: string; role?: string }) {
+export const Header = React.memo(function Header({ title, role }: { title: string; role?: string }) {
   const router = useRouter();
   async function logout() {
     await supabase.auth.signOut();
@@ -25,4 +26,4 @@ export function Header({ title, role }: { title: string; role?: string }) {
       </div>
     </div>
   );
-}
+});

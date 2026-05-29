@@ -4,7 +4,9 @@
  * 配合 globals.css 的 .mode-btn / .mode-emoji / .mode-text 等类名使用。
  */
 
-export function ModeButton({
+import React from 'react';
+
+export const ModeButton = React.memo(function ModeButton({
   active,
   title,
   sub,
@@ -26,4 +28,4 @@ export function ModeButton({
       </div>
     </button>
   );
-}
+});

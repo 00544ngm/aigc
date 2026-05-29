@@ -4,12 +4,12 @@
  * 上传待修改图片 + 调整参考图，写局部修改指令，生图替换局部内容。
  */
 
-import type React from 'react';
+import React from 'react';
 import type { RefImage } from '../../_shared/types';
 import { PrettyUpload } from '../../_components/PrettyUpload';
 import { ImagePreviewList } from '../../_components/ImagePreviewList';
 
-export function EditTab({
+export const EditTab = React.memo(function EditTab({
   editTargetImages,
   setEditTargetImages,
   removeEditTarget,
@@ -82,4 +82,4 @@ export function EditTab({
       </button>
     </section>
   );
-}
+});

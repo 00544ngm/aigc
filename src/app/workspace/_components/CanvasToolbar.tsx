@@ -4,9 +4,10 @@
  * 包含状态显示、批量下载、缩放、导入、保存、清空等操作。
  */
 
+import React from 'react';
 import { canvasStyles } from '../_shared/styles';
 
-export function CanvasToolbar({
+export const CanvasToolbar = React.memo(function CanvasToolbar({
   status,
   zoom,
   count,
@@ -79,4 +80,4 @@ export function CanvasToolbar({
       </div>
     </div>
   );
-}
+});

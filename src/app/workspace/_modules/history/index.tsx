@@ -4,11 +4,12 @@
  * 用于历史记录 tab 的左侧面板，展示提示词历史 + 图片历史，并提供「填入使用」「放回画布」操作。
  */
 
+import React from 'react';
 import type { HistoryItem, CrossBorderPlanHistory } from '../../_shared/types';
 import { historyStyles } from '../../_shared/styles';
 import { actionName, formatTime, getHistoryText } from '../../_shared/utils';
 
-export function HistoryPanel({
+export const HistoryPanel = React.memo(function HistoryPanel({
   loading,
   promptHistory,
   imageHistory,
@@ -108,4 +109,4 @@ export function HistoryPanel({
       </div>
     </section>
   );
-}
+});

@@ -22,6 +22,8 @@ import JSZip from 'jszip';
 import { Header } from '@/components/Header';
 import { useSessionGuard } from '@/components/useSessionGuard';
 
+import dynamic from 'next/dynamic';
+
 // 共享类型 / 样式 / 工具
 import type {
   AnnotationState,
@@ -52,13 +54,13 @@ import { CanvasToolbar } from './_components/CanvasToolbar';
 import { CrossBorderPlanModal } from './_components/CrossBorderPlanModal';
 import { ModeButton } from './_components/ModeButton';
 
-// 6 个业务模块
-import { BatchTab } from './_modules/batch';
-import { CrossBorderTab } from './_modules/cross-border';
-import { EditTab } from './_modules/edit';
-import { HistoryPanel } from './_modules/history';
-import { ImageToImageTab } from './_modules/image-to-image';
-import { ReverseTab } from './_modules/reverse';
+// 6 个业务模块（动态导入，按需加载，减少首屏体积）
+const BatchTab = dynamic(() => import('./_modules/batch').then((m) => ({ default: m.BatchTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
+const CrossBorderTab = dynamic(() => import('./_modules/cross-border').then((m) => ({ default: m.CrossBorderTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
+const EditTab = dynamic(() => import('./_modules/edit').then((m) => ({ default: m.EditTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
+const HistoryPanel = dynamic(() => import('./_modules/history').then((m) => ({ default: m.HistoryPanel })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
+const ImageToImageTab = dynamic(() => import('./_modules/image-to-image').then((m) => ({ default: m.ImageToImageTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
+const ReverseTab = dynamic(() => import('./_modules/reverse').then((m) => ({ default: m.ReverseTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
 
 export default function WorkspacePage() {
   const { ready, token, profile, error, getFreshToken } = useSessionGuard();
@@ -161,6 +163,7 @@ export default function WorkspacePage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const prevCrossBorderPlansRef = useRef('');
 
   useEffect(() => {
     loadModels();
@@ -176,7 +179,12 @@ export default function WorkspacePage() {
   }, [ready, token]);
 
   // 跨境方案每次变化时自动持久化，刷新后可恢复；同时同步更新当前批次的历史方案
+  // 用序列化比较避免内容未变时重复写入 localStorage，减少 UI 卡顿
   useEffect(() => {
+    const serialized = JSON.stringify(crossBorderPlans);
+    if (serialized === prevCrossBorderPlansRef.current) return;
+    prevCrossBorderPlansRef.current = serialized;
+
     persistCrossBorderPlans(crossBorderPlans);
     if (crossBorderBatchId && crossBorderPlans.length) {
       upsertPlanHistory(crossBorderBatchId, crossBorderPlans);
@@ -531,9 +539,8 @@ export default function WorkspacePage() {
   }
 
   function putHistoryImagesToBoard(item: HistoryItem) {
-    const images = normalizeImages({
-      images: [],
-    });
+    const rawImages = item?.metadata?.images || [];
+    const images = normalizeImages(Array.isArray(rawImages) ? { images: rawImages } : { images: [] });
 
     if (!images.length) {
       setStatus('这条历史记录里没有可恢复的图片 URL。');

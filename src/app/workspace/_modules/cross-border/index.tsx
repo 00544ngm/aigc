@@ -8,13 +8,13 @@
  *   - 模板默认值显示从「默认：1 张」改成「默认：每方案 1 张」，避免理解成"上传几张图就出几张"。
  */
 
-import type React from 'react';
+import React from 'react';
 import type { CrossBorderTemplate, RefImage } from '../../_shared/types';
 import { controlStyles, crossBorderStyles } from '../../_shared/styles';
 import { PrettyUpload } from '../../_components/PrettyUpload';
 import { ImagePreviewList } from '../../_components/ImagePreviewList';
 
-export function CrossBorderTab({
+export const CrossBorderTab = React.memo(function CrossBorderTab({
   crossBorderTemplates,
   crossBorderTemplateId,
   applyCrossBorderTemplate,
@@ -352,4 +352,4 @@ export function CrossBorderTab({
       </button>
     </section>
   );
-}
+});

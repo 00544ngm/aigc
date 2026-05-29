@@ -4,12 +4,12 @@
  * 上传竞品图，AI 输出可复制的中文生图提示词，可直接填入主提示词。
  */
 
-import type React from 'react';
+import React from 'react';
 import type { RefImage } from '../../_shared/types';
 import { previewStyles } from '../../_shared/styles';
 import { PrettyUpload } from '../../_components/PrettyUpload';
 
-export function ReverseTab({
+export const ReverseTab = React.memo(function ReverseTab({
   reverseImage,
   setReverseImage,
   clearReverseImage,
@@ -82,4 +82,4 @@ export function ReverseTab({
       </button>
     </section>
   );
-}
+});

@@ -1,6 +1,18 @@
-/* ========== SANHE 赛博朋克霓虹主题 v2 ========== */
+/* ========== SANHE 等离子橙紫 · 高科技动感主题 v3 ==========
+ * 升级要点（相对 v2）：
+ *  - 配色统一为「等离子」三色：橙 #fb923c → 玫红 #f43f5e → 紫 #a855f7
+ *  - 去掉旧的青/蓝杂色，强调色收敛为一条流光渐变
+ *  - 左侧选中模式：流光描边循环 + 扫描光 + 图标浮动呼吸
+ *  - 主按钮：等离子流光持续流动
+ *  - 画布卡片：HUD 直角标记 + 悬停浮起发光
+ *  - 末尾新增 prefers-reduced-motion：系统开启"减少动态效果"时自动安静
+ *
+ * 重要：所有 class 名称与 v2 完全一致，未新增/删除任何业务用到的类，
+ *       因此仅替换本文件即可完成换肤，不需要改动任何 .tsx 逻辑。
+ * ============================================================ */
+
 :root {
-  --c-bg-deep: #050509;
+  --c-bg-deep: #06060c;
   --c-bg: #0a0a14;
   --c-bg-soft: #11111f;
   --c-card: rgba(255, 255, 255, 0.04);
@@ -8,22 +20,23 @@
   --c-border: rgba(148, 163, 184, 0.14);
   --c-border-hover: rgba(251, 146, 60, 0.55);
 
-  --c-primary: #fb923c;
+  /* 等离子三色 */
+  --c-primary: #fb923c;        /* 橙 */
   --c-primary-hot: #f97316;
+  --c-rose: #f43f5e;           /* 玫红 */
+  --c-purple: #a855f7;         /* 紫 */
+
   --c-primary-glow: rgba(251, 146, 60, 0.55);
-
-  --c-accent: #06b6d4;
-  --c-accent-glow: rgba(6, 182, 212, 0.50);
-
-  --c-purple: #a855f7;
+  --c-rose-glow: rgba(244, 63, 94, 0.50);
   --c-purple-glow: rgba(168, 85, 247, 0.50);
 
-  --c-pink: #ec4899;
-  --c-pink-glow: rgba(236, 72, 153, 0.45);
+  /* 招牌等离子渐变 */
+  --grad-plasma: linear-gradient(120deg, #fb923c 0%, #f43f5e 48%, #a855f7 100%);
+  --grad-plasma-soft: linear-gradient(135deg, rgba(251, 146, 60, 0.35), rgba(244, 63, 94, 0.22), rgba(168, 85, 247, 0.30));
 
-  --c-text: #f1f5f9;
-  --c-text-soft: #94a3b8;
-  --c-text-mute: #64748b;
+  --c-text: #f5ecff;
+  --c-text-soft: #a5a7bd;
+  --c-text-mute: #6b6e85;
 
   --c-danger: #ef4444;
   --c-success: #22c55e;
@@ -46,28 +59,28 @@ html, body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   position: relative;
-  overflow-x: clip; /* 消除背景动画导致的水平滚动条 */
+  overflow-x: clip;
 }
 
-/* ========== 全局背景：多层霓虹光晕 ========== */
+/* ========== 全局背景：等离子光晕漂移 ========== */
 body::before {
   content: '';
   position: fixed;
-  inset: -8%; /* 四周外扩 8%，给 transform 动画留空间，避免水平滚动条 */
+  inset: -8%;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(900px 600px at 85% 5%, rgba(168, 85, 247, 0.30), transparent 55%),
+    radial-gradient(900px 600px at 85% 4%, rgba(168, 85, 247, 0.30), transparent 55%),
     radial-gradient(1100px 700px at -5% 35%, rgba(251, 146, 60, 0.28), transparent 55%),
-    radial-gradient(800px 500px at 50% 110%, rgba(6, 182, 212, 0.22), transparent 55%),
-    radial-gradient(600px 400px at 100% 80%, rgba(236, 72, 153, 0.18), transparent 55%);
-  animation: glowDrift 24s ease-in-out infinite alternate;
+    radial-gradient(820px 520px at 50% 112%, rgba(244, 63, 94, 0.24), transparent 55%),
+    radial-gradient(600px 400px at 102% 80%, rgba(168, 85, 247, 0.16), transparent 55%);
+  animation: glowDrift 22s ease-in-out infinite alternate;
 }
 
 @keyframes glowDrift {
   0%   { transform: translate(0, 0) scale(1); }
-  50%  { transform: translate(-12px, 8px) scale(1.02); }
-  100% { transform: translate(10px, -6px) scale(1); }
+  50%  { transform: translate(-14px, 9px) scale(1.02); }
+  100% { transform: translate(11px, -7px) scale(1); }
 }
 
 /* 全局网格 */
@@ -78,15 +91,14 @@ body::after {
   z-index: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: 48px 48px;
+    linear-gradient(rgba(168, 130, 220, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168, 130, 220, 0.06) 1px, transparent 1px);
+  background-size: 46px 46px;
   background-position: center center;
   mask-image: radial-gradient(ellipse 80% 60% at center, black 30%, transparent 90%);
   -webkit-mask-image: radial-gradient(ellipse 80% 60% at center, black 30%, transparent 90%);
 }
 
-/* 让所有内容在背景之上 */
 main, header, footer, section, aside, nav, article, .page {
   position: relative;
   z-index: 1;
@@ -95,9 +107,7 @@ main, header, footer, section, aside, nav, article, .page {
 a { color: inherit; text-decoration: none; }
 button, input, textarea, select { font: inherit; }
 
-.page {
-  min-height: 100vh;
-}
+.page { min-height: 100vh; }
 
 /* ========== 卡片 ========== */
 .card {
@@ -119,7 +129,7 @@ button, input, textarea, select { font: inherit; }
   inset: -1px;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(251, 146, 60, 0.35) 0%, transparent 35%, transparent 60%, rgba(168, 85, 247, 0.35) 100%);
+  background: var(--grad-plasma-soft);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -132,13 +142,13 @@ button, input, textarea, select { font: inherit; }
   border-color: var(--c-border-hover);
   box-shadow:
     0 0 0 1px rgba(251, 146, 60, 0.20),
-    0 30px 80px rgba(251, 146, 60, 0.16),
+    0 30px 80px rgba(168, 85, 247, 0.16),
     0 1px 0 rgba(255, 255, 255, 0.10) inset;
 }
 
 .card:hover::before { opacity: 1; }
 
-/* ========== 按钮 + 水波纹 ========== */
+/* ========== 按钮 + 等离子流光 ========== */
 .btn {
   position: relative;
   overflow: hidden;
@@ -150,9 +160,11 @@ button, input, textarea, select { font: inherit; }
   letter-spacing: 0.02em;
   cursor: pointer;
   color: #1a0a00;
-  background: linear-gradient(135deg, #fdba74 0%, var(--c-primary) 45%, var(--c-primary-hot) 100%);
+  background: linear-gradient(120deg, #fdba74 0%, #fb923c 35%, #f43f5e 70%, #a855f7 100%);
+  background-size: 280% 100%;
+  animation: plasmaFlow 5.5s linear infinite;
   box-shadow:
-    0 8px 24px rgba(251, 146, 60, 0.40),
+    0 8px 24px rgba(244, 63, 94, 0.38),
     0 0 0 1px rgba(251, 146, 60, 0.30) inset,
     0 1px 0 rgba(255, 255, 255, 0.30) inset;
   transition: transform var(--t-fast), box-shadow var(--t-base), filter var(--t-base);
@@ -163,23 +175,24 @@ button, input, textarea, select { font: inherit; }
   gap: 6px;
 }
 
+@keyframes plasmaFlow {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 280% 50%; }
+}
+
 .btn::before {
   content: '';
   position: absolute;
   inset: -3px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(251, 146, 60, 0.75), rgba(168, 85, 247, 0.55), rgba(6, 182, 212, 0.65));
+  background: linear-gradient(135deg, rgba(251, 146, 60, 0.75), rgba(244, 63, 94, 0.60), rgba(168, 85, 247, 0.65));
   filter: blur(14px);
   opacity: 0;
   z-index: -1;
   transition: opacity var(--t-base);
 }
 
-/* 流光扫过 */
-.btn > * {
-  position: relative;
-  z-index: 1;
-}
+.btn > * { position: relative; z-index: 1; }
 
 .btn::after {
   content: '';
@@ -199,12 +212,12 @@ button, input, textarea, select { font: inherit; }
   transform: translateY(-2px) scale(1.02);
   filter: brightness(1.10);
   box-shadow:
-    0 16px 38px rgba(251, 146, 60, 0.55),
+    0 16px 38px rgba(244, 63, 94, 0.55),
     0 0 0 1px rgba(251, 146, 60, 0.55) inset,
     0 1px 0 rgba(255, 255, 255, 0.40) inset;
 }
 
-.btn:hover::before { opacity: 0.75; }
+.btn:hover::before { opacity: 0.78; }
 
 .btn:active {
   transform: translateY(0) scale(0.98);
@@ -223,26 +236,28 @@ button, input, textarea, select { font: inherit; }
   opacity: 0.45;
   filter: grayscale(0.5);
   transform: none !important;
+  animation: none;
 }
 
-/* secondary：青紫光 */
+/* secondary：紫光 */
 .btn.secondary {
   color: var(--c-text);
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(148, 163, 184, 0.20);
+  animation: none;
+  border: 1px solid rgba(168, 85, 247, 0.22);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
 }
 
 .btn.secondary::before {
-  background: linear-gradient(135deg, rgba(6, 182, 212, 0.65), rgba(168, 85, 247, 0.55));
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.65), rgba(244, 63, 94, 0.50));
 }
 
 .btn.secondary:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(6, 182, 212, 0.55);
+  border-color: rgba(168, 85, 247, 0.55);
   box-shadow:
-    0 0 0 1px rgba(6, 182, 212, 0.35),
-    0 14px 32px rgba(6, 182, 212, 0.30),
+    0 0 0 1px rgba(168, 85, 247, 0.35),
+    0 14px 32px rgba(168, 85, 247, 0.30),
     0 1px 0 rgba(255, 255, 255, 0.10) inset;
 }
 
@@ -250,6 +265,7 @@ button, input, textarea, select { font: inherit; }
 .btn.danger {
   color: #fff;
   background: linear-gradient(135deg, #f87171, #ef4444 50%, #b91c1c);
+  animation: none;
   box-shadow:
     0 8px 24px rgba(239, 68, 68, 0.40),
     0 1px 0 rgba(255, 255, 255, 0.25) inset;
@@ -259,10 +275,11 @@ button, input, textarea, select { font: inherit; }
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.75), rgba(168, 85, 247, 0.50));
 }
 
-/* ghost：透明轻量（替代旧的 toolButton/miniButton） */
+/* ghost：透明轻量 */
 .btn.ghost {
   color: var(--c-text);
   background: rgba(255, 255, 255, 0.04);
+  animation: none;
   border: 1px solid rgba(148, 163, 184, 0.14);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
   font-weight: 600;
@@ -281,42 +298,32 @@ button, input, textarea, select { font: inherit; }
     0 10px 22px rgba(251, 146, 60, 0.20);
 }
 
-/* 蓝色 info：用于"标注" */
+/* info：用于"标注"，改为紫调融入等离子体系 */
 .btn.info {
-  color: #dbeafe;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.30), rgba(96, 165, 250, 0.20));
-  border: 1px solid rgba(96, 165, 250, 0.40);
+  color: #f3e8ff;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.32), rgba(244, 63, 94, 0.20));
+  animation: none;
+  border: 1px solid rgba(168, 85, 247, 0.45);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.10) inset;
   font-weight: 700;
 }
 
 .btn.info::before {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.65), rgba(168, 85, 247, 0.45));
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.65), rgba(244, 63, 94, 0.45));
 }
 
 .btn.info:hover {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.45), rgba(96, 165, 250, 0.30));
-  border-color: rgba(96, 165, 250, 0.65);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.48), rgba(244, 63, 94, 0.30));
+  border-color: rgba(192, 132, 252, 0.65);
   color: #fff;
   box-shadow:
-    0 0 0 1px rgba(96, 165, 250, 0.45),
-    0 12px 28px rgba(59, 130, 246, 0.30);
+    0 0 0 1px rgba(192, 132, 252, 0.45),
+    0 12px 28px rgba(168, 85, 247, 0.30);
 }
 
-.btn.small {
-  padding: 8px 14px;
-  font-size: 13px;
-  border-radius: 10px;
-}
+.btn.small { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
+.btn.tiny { padding: 5px 9px; font-size: 11px; border-radius: 8px; gap: 4px; }
 
-.btn.tiny {
-  padding: 5px 9px;
-  font-size: 11px;
-  border-radius: 8px;
-  gap: 4px;
-}
-
-/* icon-row：紧凑图标按钮，用于卡片头部操作栏（flex wrap 自动排列） */
 .btn.icon-row {
   padding: 6px 8px;
   font-size: 11px;
@@ -328,7 +335,7 @@ button, input, textarea, select { font: inherit; }
   flex: 1 1 auto;
 }
 
-/* 画板卡片：操作按钮默认收起，鼠标移到卡片上才浮现，平时界面更干净 */
+/* 画板卡片：操作按钮默认收起 */
 .sanhe-card-actions {
   opacity: 0;
   max-height: 0;
@@ -343,22 +350,37 @@ button, input, textarea, select { font: inherit; }
   pointer-events: auto;
 }
 
-.btn.icon-row:hover {
-  transform: translateY(-1px) scale(1.05);
-}
+.btn.icon-row:hover { transform: translateY(-1px) scale(1.05); }
 
-/* 整个 .btn 在 hover 时，开头的 emoji（第一个字符）也跟着跳动一下：
-   通过给按钮整体加一个 emoji 旋转动画来实现（仅 hover 触发一次） */
-@keyframes btnEmojiBounce {
-  0%   { transform: scale(1) rotate(0deg); }
-  30%  { transform: scale(1.20) rotate(-12deg); }
-  60%  { transform: scale(1.10) rotate(6deg); }
-  100% { transform: scale(1) rotate(0deg); }
+/* ========== 画板卡片：HUD 直角标记 + 悬停浮起发光 ========== */
+.sanhe-board-card {
+  transition: transform var(--t-base), box-shadow var(--t-base);
 }
-
-.btn:hover {
-  /* 在 hover 时如果按钮内有 emoji（首字符），让 inline-flex 的第一个 child 弹一下 */
-  /* 用 background-position 让 ::before 的发光也滚动 */
+.sanhe-board-card::before,
+.sanhe-board-card::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.75;
+}
+.sanhe-board-card::before {
+  top: 7px; left: 7px;
+  border-top: 1.5px solid rgba(251, 146, 60, 0.8);
+  border-left: 1.5px solid rgba(251, 146, 60, 0.8);
+}
+.sanhe-board-card::after {
+  bottom: 7px; right: 7px;
+  border-bottom: 1.5px solid rgba(168, 85, 247, 0.8);
+  border-right: 1.5px solid rgba(168, 85, 247, 0.8);
+}
+.sanhe-board-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.45),
+    0 0 22px rgba(244, 63, 94, 0.28);
 }
 
 /* ========== 输入 ========== */
@@ -377,7 +399,7 @@ button, input, textarea, select { font: inherit; }
 .input::placeholder, .textarea::placeholder { color: var(--c-text-mute); }
 
 .input:hover, .textarea:hover, .select:hover {
-  border-color: rgba(148, 163, 184, 0.30) !important;
+  border-color: rgba(168, 85, 247, 0.30) !important;
   background: rgba(5, 5, 12, 0.65) !important;
 }
 
@@ -385,15 +407,11 @@ button, input, textarea, select { font: inherit; }
   border-color: rgba(251, 146, 60, 0.65) !important;
   background: rgba(5, 5, 12, 0.75) !important;
   box-shadow:
-    0 0 0 4px rgba(251, 146, 60, 0.14),
+    0 0 0 4px rgba(244, 63, 94, 0.12),
     0 0 28px rgba(251, 146, 60, 0.25) !important;
 }
 
-.textarea {
-  min-height: 140px;
-  resize: vertical;
-  line-height: 1.55;
-}
+.textarea { min-height: 140px; resize: vertical; line-height: 1.55; }
 
 .select {
   appearance: none;
@@ -406,10 +424,7 @@ button, input, textarea, select { font: inherit; }
   padding-right: 38px !important;
 }
 
-.select option {
-  background: var(--c-bg-soft);
-  color: var(--c-text);
-}
+.select option { background: var(--c-bg-soft); color: var(--c-text); }
 
 /* ========== label ========== */
 .label {
@@ -437,10 +452,9 @@ button, input, textarea, select { font: inherit; }
   position: sticky;
   top: 0;
   z-index: 50;
-  overflow: hidden; /* 防止扫描线 transform 动画溢出 */
+  overflow: hidden;
 }
 
-/* Header 底部扫描线 */
 .header::after {
   content: '';
   position: absolute;
@@ -451,8 +465,8 @@ button, input, textarea, select { font: inherit; }
   background: linear-gradient(90deg,
     transparent 0%,
     rgba(251, 146, 60, 0.55) 25%,
-    rgba(168, 85, 247, 0.65) 50%,
-    rgba(6, 182, 212, 0.55) 75%,
+    rgba(244, 63, 94, 0.70) 50%,
+    rgba(168, 85, 247, 0.55) 75%,
     transparent 100%);
   filter: blur(0.5px);
   animation: scan 6s linear infinite;
@@ -480,8 +494,8 @@ button, input, textarea, select { font: inherit; }
   background: var(--c-primary);
   box-shadow:
     0 0 10px rgba(251, 146, 60, 0.95),
-    0 0 26px rgba(251, 146, 60, 0.55),
-    0 0 42px rgba(251, 146, 60, 0.30);
+    0 0 26px rgba(244, 63, 94, 0.55),
+    0 0 42px rgba(168, 85, 247, 0.30);
   animation: pulse 2.4s ease-in-out infinite;
   flex-shrink: 0;
 }
@@ -531,7 +545,7 @@ button, input, textarea, select { font: inherit; }
   color: #fed7aa;
   box-shadow:
     0 0 0 1px rgba(251, 146, 60, 0.30),
-    0 0 24px rgba(251, 146, 60, 0.28);
+    0 0 24px rgba(244, 63, 94, 0.28);
 }
 
 .result-img {
@@ -543,11 +557,7 @@ button, input, textarea, select { font: inherit; }
 }
 
 /* ========== 表格 ========== */
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .table th, .table td {
   border-bottom: 1px solid rgba(148, 163, 184, 0.06);
@@ -561,16 +571,11 @@ button, input, textarea, select { font: inherit; }
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.10em;
-  background: linear-gradient(180deg, rgba(251, 146, 60, 0.08), rgba(251, 146, 60, 0.03));
+  background: linear-gradient(180deg, rgba(251, 146, 60, 0.08), rgba(168, 85, 247, 0.03));
 }
 
-.table tbody tr {
-  transition: background 0.2s;
-}
-
-.table tbody tr:hover {
-  background: rgba(251, 146, 60, 0.04);
-}
+.table tbody tr { transition: background 0.2s; }
+.table tbody tr:hover { background: rgba(244, 63, 94, 0.05); }
 
 /* ========== 通知 / 文字 ========== */
 .notice { color: var(--c-text-soft); font-size: 13px; line-height: 1.6; }
@@ -578,15 +583,9 @@ button, input, textarea, select { font: inherit; }
 .success{ color: #86efac; }
 
 /* ========== 滚动条 ========== */
-*::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
 
-*::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.30);
-  border-radius: 10px;
-}
+*::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.30); border-radius: 10px; }
 
 *::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, rgba(251, 146, 60, 0.65), rgba(168, 85, 247, 0.55));
@@ -596,7 +595,7 @@ button, input, textarea, select { font: inherit; }
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(251, 146, 60, 0.95), rgba(168, 85, 247, 0.85));
+  background: linear-gradient(180deg, rgba(251, 146, 60, 0.95), rgba(244, 63, 94, 0.85));
   background-clip: padding-box;
 }
 
@@ -610,15 +609,11 @@ input[type="checkbox"] {
 
 /* ========== 工具类 ========== */
 .text-glow-orange { text-shadow: 0 0 18px rgba(251, 146, 60, 0.65); }
-.text-glow-cyan   { text-shadow: 0 0 18px rgba(6, 182, 212, 0.65); }
+.text-glow-cyan   { text-shadow: 0 0 18px rgba(168, 85, 247, 0.65); }
 
 @keyframes neon-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.40), 0 0 22px rgba(251, 146, 60, 0.20);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.75), 0 0 42px rgba(251, 146, 60, 0.55);
-  }
+  0%, 100% { box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.40), 0 0 22px rgba(251, 146, 60, 0.20); }
+  50%      { box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.75), 0 0 42px rgba(244, 63, 94, 0.55); }
 }
 
 .pulse-glow { animation: neon-pulse 1.8s ease-in-out infinite; }
@@ -641,7 +636,7 @@ input[type="checkbox"] {
 .loading-dots span:nth-child(2) { animation-delay: 0.16s; }
 .loading-dots span:nth-child(3) { animation-delay: 0.32s; }
 
-/* ========== 左侧模式按钮 mode-btn（灵动版） ========== */
+/* ========== 左侧模式按钮 mode-btn（等离子流光版） ========== */
 .mode-btn {
   position: relative;
   width: 100%;
@@ -649,8 +644,8 @@ input[type="checkbox"] {
   border-radius: 16px;
   padding: 12px 10px;
   border: 1px solid rgba(148, 163, 184, 0.10);
-  background: linear-gradient(180deg, rgba(20, 20, 30, 0.85) 0%, rgba(30, 30, 45, 0.65) 100%);
-  color: #d7e2f1;
+  background: linear-gradient(180deg, rgba(20, 20, 30, 0.85) 0%, rgba(30, 28, 45, 0.65) 100%);
+  color: #d7d2ea;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -660,9 +655,7 @@ input[type="checkbox"] {
   overflow: hidden;
   isolation: isolate;
   transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
-              border-color 0.3s,
-              box-shadow 0.35s,
-              background 0.3s;
+              border-color 0.3s, box-shadow 0.35s, background 0.3s;
   text-align: left;
 }
 
@@ -671,15 +664,10 @@ input[type="checkbox"] {
   line-height: 1;
   display: inline-block;
   filter: drop-shadow(0 0 8px rgba(251, 146, 60, 0.25));
-  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
-              filter 0.35s;
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.35s;
 }
 
-.mode-btn .mode-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+.mode-btn .mode-text { display: flex; flex-direction: column; gap: 2px; }
 
 .mode-btn .mode-sub {
   font-size: 10px;
@@ -693,11 +681,11 @@ input[type="checkbox"] {
 .mode-btn .mode-title {
   font-size: 13px;
   font-weight: 700;
-  color: #d7e2f1;
+  color: #d7d2ea;
   transition: color 0.3s, transform 0.3s;
 }
 
-/* 左边发光条（hover/active 时升起） */
+/* 左边发光条 */
 .mode-btn::before {
   content: '';
   position: absolute;
@@ -705,11 +693,11 @@ input[type="checkbox"] {
   top: 50%;
   width: 3px;
   height: 0;
-  background: linear-gradient(180deg, #fb923c 0%, #a855f7 50%, #06b6d4 100%);
+  background: var(--grad-plasma);
   border-radius: 0 4px 4px 0;
   transform: translateY(-50%);
   transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 0 12px rgba(251, 146, 60, 0.55);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.55);
 }
 
 /* 右上霓虹光晕 */
@@ -718,79 +706,62 @@ input[type="checkbox"] {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(circle at 90% -10%, rgba(251, 146, 60, 0.22), transparent 55%);
+  background: radial-gradient(circle at 90% -10%, rgba(244, 63, 94, 0.22), transparent 55%);
   opacity: 0;
   transition: opacity 0.35s;
   pointer-events: none;
   z-index: -1;
 }
 
-/* hover */
 .mode-btn:hover {
   transform: translateY(-3px) scale(1.025);
   border-color: rgba(251, 146, 60, 0.40);
-  background: linear-gradient(180deg, rgba(40, 30, 25, 0.90) 0%, rgba(35, 25, 45, 0.70) 100%);
+  background: linear-gradient(180deg, rgba(40, 28, 30, 0.90) 0%, rgba(38, 24, 48, 0.70) 100%);
   box-shadow:
     0 0 0 1px rgba(251, 146, 60, 0.20),
-    0 14px 32px rgba(251, 146, 60, 0.20),
+    0 14px 32px rgba(244, 63, 94, 0.20),
     0 4px 14px rgba(168, 85, 247, 0.15);
 }
 
 .mode-btn:hover .mode-emoji {
   transform: scale(1.28) rotate(-10deg) translateY(-2px);
-  filter: drop-shadow(0 0 16px rgba(251, 146, 60, 0.75));
+  filter: drop-shadow(0 0 16px rgba(244, 63, 94, 0.75));
 }
 
-.mode-btn:hover .mode-title {
-  color: #fed7aa;
-  transform: translateX(2px);
-}
+.mode-btn:hover .mode-title { color: #fed7aa; transform: translateX(2px); }
+.mode-btn:hover .mode-sub { color: #fb923c; letter-spacing: 1.8px; }
+.mode-btn:hover::before { height: 60%; }
+.mode-btn:hover::after { opacity: 1; }
 
-.mode-btn:hover .mode-sub {
-  color: #fb923c;
-  letter-spacing: 1.8px;
-}
-
-.mode-btn:hover::before {
-  height: 60%;
-}
-
-.mode-btn:hover::after {
-  opacity: 1;
-}
-
-/* active 状态：明亮、呼吸、emoji 漂浮 */
+/* active：等离子流光描边 + 扫描光 + 图标漂浮 */
 .mode-btn.active {
-  border-color: rgba(251, 146, 60, 0.55);
-  background: linear-gradient(180deg, rgba(251, 146, 60, 0.22) 0%, rgba(168, 85, 247, 0.10) 100%);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(180deg, rgba(251, 146, 60, 0.18) 0%, rgba(168, 85, 247, 0.10) 100%) padding-box,
+    linear-gradient(125deg, #fb923c, #f43f5e, #a855f7, #fb923c) border-box;
+  background-size: auto, 300% 300%;
+  animation: plasmaBorder 4s linear infinite;
   box-shadow:
-    0 0 0 1px rgba(251, 146, 60, 0.40),
-    0 14px 36px rgba(251, 146, 60, 0.25),
-    0 4px 18px rgba(168, 85, 247, 0.18);
+    0 0 0 1px rgba(251, 146, 60, 0.30),
+    0 14px 36px rgba(244, 63, 94, 0.25),
+    0 4px 18px rgba(168, 85, 247, 0.20);
   color: #fff7ed;
+}
+
+@keyframes plasmaBorder {
+  0%   { background-position: 0 0, 0% 50%; }
+  100% { background-position: 0 0, 300% 50%; }
 }
 
 .mode-btn.active .mode-emoji {
-  filter: drop-shadow(0 0 18px rgba(251, 146, 60, 0.85)) drop-shadow(0 0 6px rgba(255, 255, 255, 0.4));
+  filter: drop-shadow(0 0 18px rgba(244, 63, 94, 0.85)) drop-shadow(0 0 6px rgba(255, 255, 255, 0.4));
   animation: emojiFloat 2.4s ease-in-out infinite;
 }
 
-.mode-btn.active .mode-title {
-  color: #fff7ed;
-  text-shadow: 0 0 14px rgba(251, 146, 60, 0.55);
-}
-
-.mode-btn.active .mode-sub {
-  color: #fed7aa;
-}
-
-.mode-btn.active::before {
-  height: 72%;
-}
-
-.mode-btn.active::after {
-  opacity: 1;
-}
+.mode-btn.active .mode-title { color: #fff7ed; text-shadow: 0 0 14px rgba(244, 63, 94, 0.55); }
+.mode-btn.active .mode-sub { color: #fed7aa; }
+.mode-btn.active::before { height: 72%; }
+.mode-btn.active::after { opacity: 1; }
 
 @keyframes emojiFloat {
   0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
@@ -798,7 +769,7 @@ input[type="checkbox"] {
   65% { transform: translateY(-2px) rotate(-4deg) scale(1.04); }
 }
 
-/* active 按钮自带流光扫过（每 6 秒） */
+/* active 扫描流光 */
 .mode-btn.active .mode-text::before {
   content: '';
   position: absolute;
@@ -806,8 +777,8 @@ input[type="checkbox"] {
   top: 0;
   bottom: 0;
   width: 30%;
-  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.10) 50%, transparent 70%);
-  animation: modeShine 5s ease-in-out infinite;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.12) 50%, transparent 70%);
+  animation: modeShine 4.5s ease-in-out infinite;
   pointer-events: none;
 }
 
@@ -816,27 +787,19 @@ input[type="checkbox"] {
   40% { transform: translateX(420%); opacity: 1; }
 }
 
-.mode-btn:active {
-  transform: translateY(-1px) scale(1.01);
-  transition: transform 0.1s;
-}
+.mode-btn:active { transform: translateY(-1px) scale(1.01); transition: transform 0.1s; }
 
-/* ========== 强制覆盖 workspace/admin 内联样式（让赛博朋克生效） ========== */
-/* 强制让 main / 卡片背景半透明，露出全局渐变 */
-main[style*="background"] {
-  background: transparent !important;
-}
+/* ========== 强制覆盖 workspace/admin 内联"实心方块"卡片 ========== */
+main[style*="background"] { background: transparent !important; }
 
-/* 标题渐变彩色 */
 h1, h2 {
-  background: linear-gradient(135deg, #fff 0%, #fed7aa 50%, #fbcfe8 100%);
+  background: linear-gradient(135deg, #fff 0%, #fed7aa 45%, #f0abfc 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   letter-spacing: 0.02em;
 }
 
-/* page 内的"实心方块"卡片改成半透明霓虹卡片 */
 [style*="background: rgb(28, 28, 28)"],
 [style*="background:#1c1c1c"],
 [style*="background: #1c1c1c"],
@@ -850,4 +813,29 @@ h1, h2 {
   border: 1px solid rgba(148, 163, 184, 0.14) !important;
   backdrop-filter: blur(14px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+}
+
+/* ========== 无障碍 / 护眼：系统开启"减少动态"时自动安静 ========== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  body::before { animation: none !important; }
+  .header::after { animation: none !important; opacity: 0.45; }
+  .logo-dot { animation: none !important; }
+  .btn {
+    animation: none !important;
+    background: linear-gradient(120deg, #fb923c 0%, #f43f5e 60%, #a855f7 100%) !important;
+  }
+  .mode-btn.active {
+    animation: none !important;
+    background:
+      linear-gradient(180deg, rgba(251, 146, 60, 0.18), rgba(168, 85, 247, 0.10)) padding-box,
+      linear-gradient(125deg, #fb923c, #f43f5e, #a855f7) border-box !important;
+  }
+  .mode-btn.active .mode-emoji { animation: none !important; }
+  .mode-btn.active .mode-text::before { animation: none !important; opacity: 0; }
+  .pulse-glow, .loading-dots span { animation: none !important; }
 }

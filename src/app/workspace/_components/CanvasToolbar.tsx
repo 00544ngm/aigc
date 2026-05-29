@@ -1,0 +1,82 @@
+/**
+ * 画布顶部工具栏
+ *
+ * 包含状态显示、批量下载、缩放、导入、保存、清空等操作。
+ */
+
+import { canvasStyles } from '../_shared/styles';
+
+export function CanvasToolbar({
+  status,
+  zoom,
+  count,
+  selectedCount,
+  onZoomIn,
+  onZoomOut,
+  onReset,
+  onImport,
+  onSave,
+  onClear,
+  onSelectAll,
+  onClearSelection,
+  onBatchDownload,
+}: {
+  status: string;
+  zoom: number;
+  count: number;
+  selectedCount: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onReset: () => void;
+  onImport: () => void;
+  onSave: () => void;
+  onClear: () => void;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onBatchDownload: () => void;
+}) {
+  return (
+    <div style={canvasStyles.toolbar}>
+      <div style={canvasStyles.toolbarLeft}>
+        <strong>画布 · 三合跨境内部专用版</strong>
+        <span style={canvasStyles.toolbarStatus}> {status}</span>
+        <span style={canvasStyles.toolbarStatus}> ｜ 当前 {count} 张</span>
+        {selectedCount > 0 ? (
+          <span style={canvasStyles.toolbarStatus}> ｜ 已选 {selectedCount} 张</span>
+        ) : null}
+      </div>
+
+      <div style={canvasStyles.toolbarActions}>
+        <button className="btn secondary small" onClick={onSelectAll}>
+          ✅ 全选图片
+        </button>
+        <button className="btn secondary small" onClick={onClearSelection} disabled={selectedCount === 0}>
+          ❎ 取消选择
+        </button>
+        <button className="btn small" onClick={onBatchDownload} disabled={selectedCount === 0}>
+          📦 批量下载 ({selectedCount})
+        </button>
+        <span style={{ width: 1, height: 22, background: 'rgba(255,255,255,0.10)', margin: '0 4px' }} />
+        <button className="btn ghost tiny" onClick={onZoomIn}>
+          🔍+ 放大
+        </button>
+        <button className="btn ghost tiny" onClick={onZoomOut}>
+          🔍− 缩小
+        </button>
+        <button className="btn ghost tiny" onClick={onReset}>
+          🔄 重置
+        </button>
+        <span style={canvasStyles.zoomText}>{Math.round(zoom * 100)}%</span>
+        <button className="btn ghost tiny" onClick={onImport}>
+          📥 导入
+        </button>
+        <button className="btn ghost tiny" onClick={onSave}>
+          💾 保存
+        </button>
+        <button className="btn danger tiny" onClick={onClear}>
+          🗑️ 清空
+        </button>
+      </div>
+    </div>
+  );
+}

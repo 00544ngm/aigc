@@ -63,6 +63,45 @@ const HistoryPanel = dynamic(() => import('./_modules/history').then((m) => ({ d
 const ImageToImageTab = dynamic(() => import('./_modules/image-to-image').then((m) => ({ default: m.ImageToImageTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
 const ReverseTab = dynamic(() => import('./_modules/reverse').then((m) => ({ default: m.ReverseTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
 
+// 仅用于「识图(/api/reverse)」的图片瘦身：缩小尺寸、压缩体积，加快出指令速度。
+// 出图(/api/generate)不调用本函数，仍用原图，成图细节不受影响。
+// 透明 PNG 保持 PNG（避免透明变黑底）；其余转 JPEG 压缩；任何异常都回退原图。
+async function shrinkImageForReverse(dataUrl: string, maxEdge = 1280, quality = 0.82): Promise<string> {
+  try {
+    if (typeof document === 'undefined') return dataUrl;
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl;
+    const isPng = dataUrl.startsWith('data:image/png');
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const im = document.createElement('img');
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = dataUrl;
+    });
+
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return dataUrl;
+    if (Math.max(w, h) <= maxEdge) return dataUrl; // 已经够小就不动，避免无谓重编码
+
+    const scale = maxEdge / Math.max(w, h);
+    const tw = Math.round(w * scale);
+    const th = Math.round(h * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, tw, th);
+
+    const out = isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+    return out && out.length < dataUrl.length ? out : dataUrl; // 压完反而更大就用原图
+  } catch {
+    return dataUrl; // 任何异常都回退原图，绝不影响功能
+  }
+}
+
 export default function WorkspacePage() {
   const { ready, token, profile, error, getFreshToken } = useSessionGuard();
 
@@ -1129,6 +1168,7 @@ ${slot.prompt}`.trim(),
 
       setStatus('反推中...');
 
+      const visionImage = await shrinkImageForReverse(reverseImage.base64);
       const res = await fetch('/api/reverse', {
         method: 'POST',
         headers: {
@@ -1136,7 +1176,7 @@ ${slot.prompt}`.trim(),
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          imageBase64: reverseImage.base64,
+          imageBase64: visionImage,
           instructionTemplate: reverseTemplate,
           model,
         }),
@@ -1191,6 +1231,7 @@ ${slot.prompt}`.trim(),
         .filter(Boolean)
         .join('\n');
 
+      const visionImage = await shrinkImageForReverse(crossBorderImage.base64);
       const res = await fetch('/api/reverse', {
         method: 'POST',
         headers: {
@@ -1198,7 +1239,7 @@ ${slot.prompt}`.trim(),
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          imageBase64: crossBorderImage.base64,
+          imageBase64: visionImage,
           instructionTemplate,
           model: crossBorderPromptModel,
         }),
@@ -1341,6 +1382,10 @@ ${slot.prompt}`.trim(),
         ...crossBorderMainRefs.map((item) => item.base64),
         ...crossBorderAssistRefs.map((item) => item.base64),
       ];
+      // 识图专用压缩副本（出图仍用上面的原图 productImages，不受影响）
+      const productImagesForVision = await Promise.all(
+        productImages.map((b) => shrinkImageForReverse(b))
+      );
 
       const generated = await mapLimit(
         nextPlans,
@@ -1350,6 +1395,7 @@ ${slot.prompt}`.trim(),
             // 该方案要模仿的竞品图（一张）。放在图片数组最后一张。
             const mockImage = plan.referenceImage;
             const hasMock = Boolean(mockImage);
+            const mockImageForVision = hasMock ? await shrinkImageForReverse(mockImage) : '';
 
             // 明确告诉 AI 图片顺序（哪些是产品、哪张是竞品）。红线约束已放在 system prompt。
             const imageGuide = hasMock
@@ -1383,10 +1429,10 @@ ${slot.prompt}`.trim(),
                 Authorization: `Bearer ${freshToken}`,
               },
               body: JSON.stringify({
-                imageBase64: productImages[0] || crossBorderMainRefs[0].base64,
+                imageBase64: productImagesForVision[0] || crossBorderMainRefs[0].base64,
                 images: [
-                  ...productImages,
-                  ...(hasMock ? [mockImage] : []),
+                  ...productImagesForVision,
+                  ...(hasMock ? [mockImageForVision] : []),
                 ],
                 instructionTemplate,
                 systemPrompt: crossBorderSystemPrompt,

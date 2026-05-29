@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
+import { ZoomIn, PenLine, Pencil, RefreshCw, Download, Trash2, Copy, Brain } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { useSessionGuard } from '@/components/useSessionGuard';
 
@@ -163,11 +164,12 @@ export default function WorkspacePage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const prevCrossBorderPlansRef = useRef('');
-
-  useEffect(() => {
-    loadModels();
-  }, []);
+  const prevCrossBorderPlansRef = useRef('[]');
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const boardRestoredRef = useRef(false);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   useEffect(() => {
     if (!ready || !token) return;
@@ -196,8 +198,8 @@ export default function WorkspacePage() {
     const drag = dragging;
 
     function handleMove(event: MouseEvent) {
-      const dx = (event.clientX - drag.startX) / zoom;
-      const dy = (event.clientY - drag.startY) / zoom;
+      const dx = (event.clientX - drag.startX) / zoomRef.current;
+      const dy = (event.clientY - drag.startY) / zoomRef.current;
 
       setBoardItems((items) =>
         items.map((item) =>
@@ -223,7 +225,7 @@ export default function WorkspacePage() {
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
     };
-  }, [dragging, zoom]);
+  }, [dragging]);
 
   async function loadModels() {
     try {
@@ -264,7 +266,7 @@ export default function WorkspacePage() {
         defaultVisionModel: json.defaultVisionModel || nextVisionModels[0],
       });
 
-      if (tab === 'reverse') {
+      if (tabRef.current === 'reverse') {
         setModel(json.defaultVisionModel || nextVisionModels[0]);
       } else {
         setModel(json.defaultImageModel || nextImageModels[0]);
@@ -374,12 +376,14 @@ export default function WorkspacePage() {
   }
 
   function restoreSavedBoard() {
+    if (boardRestoredRef.current) return;
     try {
       const raw = localStorage.getItem('sanhe-image-board');
       if (!raw) return;
       const saved = JSON.parse(raw);
-      if (Array.isArray(saved) && saved.length && boardItems.length === 0) {
+      if (Array.isArray(saved) && saved.length) {
         setBoardItems(saved);
+        boardRestoredRef.current = true;
         setStatus('已恢复上次保存的画布');
       }
     } catch {
@@ -883,7 +887,7 @@ export default function WorkspacePage() {
   // ===== 前端逐张并发出图：每张图一个独立请求，哪张先回哪张先显示 =====
   // 这样每个 HTTP 请求都很短（只出一张图），远低于任何反向代理的超时阈值，
   // 从根上消除「整批塞进一个长请求」导致的网关 502；某张失败也只影响那一张。
-  async function fetchOneImage(reqBody: any, useToken: string, timeoutMs = 360000): Promise<Result[]> {
+  async function fetchOneImage(reqBody: any, useToken: string, timeoutMs = 240000): Promise<Result[]> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -1728,14 +1732,9 @@ ${slot.prompt}`.trim(),
       return await res.blob();
     }
     // 远程 URL 通过代理转 dataUrl 后转 blob，避免跨域
-    try {
-      const dataUrl = await convertRemoteImageToDataUrl(url);
-      const res = await fetch(dataUrl);
-      return await res.blob();
-    } catch {
-      const res = await fetch(url);
-      return await res.blob();
-    }
+    const dataUrl = await convertRemoteImageToDataUrl(url);
+    const res = await fetch(dataUrl);
+    return await res.blob();
   }
 
   async function batchDownloadSelected() {
@@ -1765,6 +1764,7 @@ ${slot.prompt}`.trim(),
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const sourceUrl = item.annotatedUrl || item.url;
+        setStatus(`正在下载第 ${i + 1}/${items.length} 张...`);
         try {
           const blob = await fetchAsBlob(sourceUrl);
           const ext = blob.type.includes('jpeg') ? 'jpg' : blob.type.includes('webp') ? 'webp' : 'png';
@@ -1775,7 +1775,15 @@ ${slot.prompt}`.trim(),
         }
       }
 
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipBlob = await zip.generateAsync(
+        { type: 'blob' },
+        (metadata) => {
+          const pct = Math.round(metadata.percent);
+          if (pct % 20 === 0 || pct === 100) {
+            setStatus(`正在打包压缩… ${pct}%`);
+          }
+        }
+      );
       const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
       const url = URL.createObjectURL(zipBlob);
       const link = document.createElement('a');
@@ -1784,7 +1792,7 @@ ${slot.prompt}`.trim(),
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
 
       setStatus(`已下载：sanhe-images-${ts}.zip（${items.length} 张）`);
     } catch (err: any) {
@@ -1970,7 +1978,7 @@ ${slot.prompt}`.trim(),
                     </div>
 
                     <button type="button" className="btn ghost small" onClick={loadModels}>
-                      🔄 刷新模型
+                      <RefreshCw size={16}/> 刷新模型
                     </button>
                   </div>
 
@@ -2258,24 +2266,24 @@ ${slot.prompt}`.trim(),
                             setViewerIndex(idx >= 0 ? idx : 0);
                           }}
                         >
-                          🔍<span style={canvasStyles.iconLabel}>放大</span>
+                          <ZoomIn size={16}/><span style={canvasStyles.iconLabel}>放大</span>
                         </button>
                         <button className="btn info icon-row" onClick={() => openAnnotation(item)} title="标注">
-                          🖊️<span style={canvasStyles.iconLabel}>标注</span>
+                          <PenLine size={16}/><span style={canvasStyles.iconLabel}>标注</span>
                         </button>
                         <button className="btn ghost icon-row" onClick={() => editBoardItem(item)} title="修改">
-                          ✏️<span style={canvasStyles.iconLabel}>修改</span>
+                          <Pencil size={16}/><span style={canvasStyles.iconLabel}>修改</span>
                         </button>
                         {item.regenParams ? (
                           <button className="btn ghost icon-row" onClick={() => regenerateBoardItem(item)} title="用相同参数重新生成一张">
-                            🔄<span style={canvasStyles.iconLabel}>重新生成</span>
+                            <RefreshCw size={16}/><span style={canvasStyles.iconLabel}>重新生成</span>
                           </button>
                         ) : null}
                         <button className="btn ghost icon-row" onClick={() => downloadImage(item)} title="下载">
-                          ⬇️<span style={canvasStyles.iconLabel}>下载</span>
+                          <Download size={16}/><span style={canvasStyles.iconLabel}>下载</span>
                         </button>
                         <button className="btn danger icon-row" onClick={() => deleteBoardItem(item.id)} title="删除">
-                          🗑️
+                          <Trash2 size={16}/>
                         </button>
                       </div>
                     ) : null}
@@ -2322,7 +2330,7 @@ ${slot.prompt}`.trim(),
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            🧠 {item.model}
+                            <Brain size={14}/> {item.model}
                           </span>
                         ) : null}
                       </span>
@@ -2339,7 +2347,7 @@ ${slot.prompt}`.trim(),
                             }
                           }}
                         >
-                          📋 复制指令
+                          <Copy size={16}/> 复制指令
                         </button>
                       ) : null}
                     </div>

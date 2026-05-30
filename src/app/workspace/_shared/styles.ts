@@ -69,7 +69,7 @@ export const crossBorderModalStyles: Record<string, React.CSSProperties> = {
   backdrop: {
     position: 'fixed',
     inset: 0,
-    background: 'rgba(2,6,23,0.78)',
+    background: 'rgba(18,24,34,0.34)',
     backdropFilter: 'blur(3px)',
     WebkitBackdropFilter: 'blur(3px)',
     display: 'flex',
@@ -85,7 +85,7 @@ export const crossBorderModalStyles: Record<string, React.CSSProperties> = {
     background: 'linear-gradient(180deg, #0d1626, #0a111e)',
     border: '1px solid rgba(148,163,184,0.22)',
     borderRadius: 18,
-    boxShadow: '0 30px 80px rgba(0,0,0,0.6)',
+    boxShadow: '0 22px 54px rgba(21,24,30,0.28)',
     padding: 22,
   },
   header: {
@@ -172,7 +172,7 @@ export const globalTechCss = `
   *::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, rgba(249,115,22,0.95), rgba(96,165,250,0.72)); }
   .sanhe-tech-select, select.select { appearance: none; -webkit-appearance: none; background-color: rgba(6,10,18,0.72) !important; background-image: linear-gradient(135deg, rgba(249,115,22,0.12), rgba(168,85,247,0.08)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; padding-right: 42px !important; border: 1px solid rgba(148,163,184,0.24) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.025), 0 12px 26px rgba(0,0,0,0.18); }
   .sanhe-tech-select:focus, select.select:focus { border-color: rgba(249,115,22,0.56) !important; box-shadow: 0 0 0 3px rgba(249,115,22,0.15), 0 18px 40px rgba(0,0,0,0.28) !important; }
-  option { background: #101010; color: #f8fafc; }
+  option { background: #f2eee6; color: #1f2937; }
 
   /* ====== 修复：长提示词 / 长文件名把界面横向撑开 ======
      CSS Grid 的子项默认 min-width: auto，长字符串会顶开父容器。
@@ -283,7 +283,7 @@ export const historyStyles: Record<string, React.CSSProperties> = {
   item: {
     padding: 10,
     borderRadius: 12,
-    background: 'rgba(0,0,0,0.22)',
+    background: 'rgba(255,255,255,0.16)',
     border: '1px solid rgba(255,255,255,0.08)',
     marginBottom: 8,
   },
@@ -306,7 +306,7 @@ export const historyStyles: Record<string, React.CSSProperties> = {
     borderRadius: 9,
     padding: '7px 9px',
     color: '#fff',
-    background: '#1f2937',
+    background: 'rgba(255,255,255,0.18)',
     fontSize: 12,
     fontWeight: 800,
     cursor: 'pointer',
@@ -387,7 +387,7 @@ export const settingsStyles: Record<string, React.CSSProperties> = {
     borderRadius: 12,
     padding: '12px 14px',
     color: '#e5e7eb',
-    background: '#1f2937',
+    background: 'rgba(255,255,255,0.18)',
     fontWeight: 900,
     cursor: 'pointer',
   },
@@ -409,8 +409,8 @@ export const railStyles: Record<string, React.CSSProperties> = {
     padding: 10,
     borderRadius: 18,
     border: '1px solid rgba(255,255,255,0.10)',
-    background: 'linear-gradient(180deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.015) 100%)',
-    boxShadow: '0 18px 40px rgba(0,0,0,0.22)',
+    background: 'linear-gradient(180deg, rgba(18,24,34,0.46) 0%, rgba(18,24,34,0.30) 100%)',
+    boxShadow: '0 16px 34px rgba(21,24,30,0.18)',
     display: 'flex',
     flexDirection: 'column',
     gap: 10,
@@ -422,7 +422,7 @@ export const railStyles: Record<string, React.CSSProperties> = {
     borderRadius: 16,
     padding: '12px 8px',
     border: '1px solid rgba(255,255,255,0.10)',
-    background: 'linear-gradient(180deg, rgba(20,20,20,0.95) 0%, rgba(30,30,30,0.78) 100%)',
+    background: 'linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.14) 100%)',
     color: '#d7e2f1',
     cursor: 'pointer',
     display: 'flex',
@@ -523,7 +523,7 @@ export const panelStyles: Record<string, React.CSSProperties> = {
     height: 46,
     borderRadius: 13,
     border: '1px solid rgba(255,255,255,0.14)',
-    background: 'rgba(0,0,0,0.26)',
+    background: 'rgba(255,255,255,0.16)',
     color: '#f8fafc',
     padding: '0 13px',
     fontSize: 15,
@@ -734,10 +734,10 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     borderRadius: 18,
     overflow: 'hidden',
     border: '1px solid rgba(148,163,184,0.16)',
-    background: 'linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015))',
-    backdropFilter: 'blur(14px) saturate(150%)',
-    WebkitBackdropFilter: 'blur(14px) saturate(150%)',
-    boxShadow: '0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(251,146,60,0.10)',
+    background: 'linear-gradient(180deg, rgba(18,24,34,0.42), rgba(18,24,34,0.26))',
+    backdropFilter: 'blur(8px) saturate(125%)',
+    WebkitBackdropFilter: 'blur(8px) saturate(125%)',
+    boxShadow: '0 18px 42px rgba(21,24,30,0.20), 0 0 0 1px rgba(214,163,92,0.08)',
   },
   toolbar: {
     height: 52,
@@ -772,7 +772,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     padding: '7px 10px',
     color: '#e5e7eb',
-    background: '#1f2937',
+    background: 'rgba(255,255,255,0.18)',
     fontSize: 12,
     fontWeight: 700,
     cursor: 'pointer',
@@ -797,9 +797,9 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     position: 'relative',
     height: 'calc(100% - 52px)',
     overflow: 'auto',
-    backgroundColor: 'rgba(5,5,12,0.45)',
-    backgroundImage: 'radial-gradient(rgba(251,146,60,0.10) 1px, transparent 1px)',
-    backgroundSize: '26px 26px',
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    backgroundImage: 'radial-gradient(rgba(92,82,64,0.16) 1px, transparent 1px)',
+    backgroundSize: '30px 30px',
   },
   inner: {
     position: 'relative',
@@ -823,9 +823,9 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     borderRadius: 16,
     padding: 0,
     overflow: 'hidden',
-    background: 'linear-gradient(180deg, rgba(31,41,55,0.96), rgba(20,20,20,0.98))',
+    background: 'linear-gradient(180deg, rgba(18,24,34,0.50), rgba(18,24,34,0.38))',
     border: '1px solid rgba(255,255,255,0.18)',
-    boxShadow: '0 18px 38px rgba(0,0,0,0.35)',
+    boxShadow: '0 12px 24px rgba(21,24,30,0.18)',
     userSelect: 'none',
   },
   cardHeader: {
@@ -834,7 +834,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     gap: 8,
     padding: '10px 12px',
     borderBottom: '1px solid rgba(255,255,255,0.08)',
-    background: 'linear-gradient(135deg, rgba(251,146,60,0.18), rgba(168,85,247,0.10), rgba(15,23,42,0.85))',
+    background: 'linear-gradient(135deg, rgba(214,163,92,0.16), rgba(255,255,255,0.10), rgba(18,24,34,0.32))',
   },
   cardHeaderTop: {
     display: 'flex',
@@ -882,7 +882,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
     borderRadius: 7,
     padding: '4px 7px',
     color: '#fff',
-    background: 'rgba(15,23,42,0.72)',
+    background: 'rgba(18,24,34,0.36)',
     fontSize: 11,
     cursor: 'pointer',
   },
@@ -916,7 +916,7 @@ export const canvasStyles: Record<string, React.CSSProperties> = {
   },
   imageWrap: {
     padding: 10,
-    background: 'rgba(0,0,0,0.2)',
+    background: 'rgba(255,255,255,0.10)',
   },
   boardImage: {
     width: '100%',
@@ -1121,7 +1121,7 @@ export const modalStyles: Record<string, React.CSSProperties> = {
   },
   closeBtn: {
     border: '1px solid rgba(255,255,255,0.18)',
-    background: '#1f2937',
+    background: 'rgba(31,41,55,0.58)',
     color: '#fff',
     borderRadius: 10,
     padding: '8px 12px',
@@ -1139,7 +1139,7 @@ export const modalStyles: Record<string, React.CSSProperties> = {
   },
   toolBtn: {
     border: '1px solid rgba(255,255,255,0.16)',
-    background: '#1f2937',
+    background: 'rgba(31,41,55,0.58)',
     color: '#f3e8ff',
     borderRadius: 10,
     padding: '8px 12px',
@@ -1175,7 +1175,7 @@ export const modalStyles: Record<string, React.CSSProperties> = {
   },
   normalBtn: {
     border: '1px solid rgba(255,255,255,0.16)',
-    background: '#1f2937',
+    background: 'rgba(31,41,55,0.58)',
     color: '#fff',
     borderRadius: 10,
     padding: '8px 12px',

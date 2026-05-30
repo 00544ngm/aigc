@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { useSessionGuard } from '@/components/useSessionGuard';
+import { BackgroundPicker } from '@/components/BackgroundPicker';
 
 type UsageLog = {
   id: string;
@@ -694,6 +695,7 @@ export default function AdminPage() {
           </p>
         </div>
         <div style={styles.headerActions}>
+          <BackgroundPicker compact />
           <button
             className={activePanel === 'dashboard' ? 'btn small' : 'btn secondary small'}
             onClick={() => setActivePanel('dashboard')}
@@ -1726,7 +1728,7 @@ const styles: Record<string, React.CSSProperties> = {
   header: { display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center', margin: 24, padding: 20 },
   brandRow: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 },
   brand: { fontWeight: 800, letterSpacing: 0.5, fontSize: 16 },
-  title: { fontSize: 26, margin: '0 0 8px', background: 'linear-gradient(135deg, #fff, #fed7aa)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' },
+  title: { fontSize: 26, margin: '0 0 8px', color: '#f8fafc' },
   text: { color: '#94a3b8', fontSize: 13, margin: 0, lineHeight: 1.6 },
   headerActions: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
   card: { maxWidth: 720, margin: '120px auto', padding: 28 },
@@ -1737,7 +1739,7 @@ const styles: Record<string, React.CSSProperties> = {
   createActionBox: { display: 'grid', gap: 8, alignSelf: 'end' },
   statCard: { padding: 18 },
   statLabel: { color: '#94a3b8', fontSize: 12, marginBottom: 10, letterSpacing: '0.08em', textTransform: 'uppercase' as const },
-  statValue: { fontSize: 28, fontWeight: 800, color: '#fb923c', textShadow: '0 0 18px rgba(251,146,60,0.40)' },
+  statValue: { fontSize: 28, fontWeight: 800, color: '#f0b66b' },
   section: { marginBottom: 24, padding: 22 },
   sectionHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 14 },
   sectionTitle: { margin: 0, fontSize: 20 },

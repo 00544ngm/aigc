@@ -49,7 +49,7 @@ export default function LoginPage() {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="员工邮箱"
           type="email"
-          onFocus={(e) => (e.currentTarget.style.borderColor = 'rgba(255,140,50,0.5)')}
+          onFocus={(e) => (e.currentTarget.style.borderColor = 'rgba(214,163,92,0.48)')}
           onBlur={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
         />
 
@@ -62,7 +62,7 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="密码"
           type="password"
-          onFocus={(e) => (e.currentTarget.style.borderColor = 'rgba(255,140,50,0.5)')}
+          onFocus={(e) => (e.currentTarget.style.borderColor = 'rgba(214,163,92,0.48)')}
           onBlur={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
         />
 
@@ -83,7 +83,7 @@ export default function LoginPage() {
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: '100vh',
-    background: '#050507',
+    background: 'transparent',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
@@ -97,7 +97,7 @@ const styles: Record<string, React.CSSProperties> = {
     position: 'absolute',
     inset: 0,
     backgroundImage:
-      'linear-gradient(rgba(255,140,50,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,140,50,0.04) 1px, transparent 1px)',
+      'linear-gradient(rgba(92,82,64,0.10) 1px, transparent 1px), linear-gradient(90deg, rgba(92,82,64,0.10) 1px, transparent 1px)',
     backgroundSize: '32px 32px',
     pointerEvents: 'none',
     maskImage: 'radial-gradient(ellipse 70% 60% at center, black 30%, transparent 100%)',
@@ -110,7 +110,7 @@ const styles: Record<string, React.CSSProperties> = {
     transform: 'translate(-50%, -50%)',
     width: 700,
     height: 700,
-    background: 'radial-gradient(circle, rgba(255,120,40,0.08) 0%, rgba(255,120,40,0) 60%)',
+    background: 'radial-gradient(circle, rgba(214,163,92,0.16) 0%, rgba(214,163,92,0) 60%)',
     pointerEvents: 'none',
   },
   glowDark: {
@@ -119,20 +119,20 @@ const styles: Record<string, React.CSSProperties> = {
     left: -150,
     width: 500,
     height: 500,
-    background: 'radial-gradient(circle, rgba(180,90,20,0.15) 0%, rgba(180,90,20,0) 70%)',
+    background: 'radial-gradient(circle, rgba(127,142,163,0.18) 0%, rgba(127,142,163,0) 70%)',
     pointerEvents: 'none',
   },
   card: {
     position: 'relative',
     width: '100%',
     maxWidth: 400,
-    background: 'linear-gradient(145deg, rgba(28,28,32,0.85) 0%, rgba(15,15,18,0.92) 100%)',
-    backdropFilter: 'blur(24px)',
-    WebkitBackdropFilter: 'blur(24px)',
+    background: 'linear-gradient(145deg, rgba(18,24,34,0.58) 0%, rgba(18,24,34,0.44) 100%)',
+    backdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)',
     border: '1px solid rgba(255,255,255,0.06)',
     borderRadius: 18,
     padding: '38px 34px',
-    boxShadow: '0 30px 80px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.04)',
+    boxShadow: '0 20px 48px rgba(21,24,30,0.24), inset 0 1px 0 rgba(255,255,255,0.08)',
   },
   cardTopLine: {
     position: 'absolute',
@@ -167,15 +167,15 @@ const styles: Record<string, React.CSSProperties> = {
     position: 'absolute',
     inset: -6,
     borderRadius: '50%',
-    background: 'rgba(255,140,50,0.35)',
-    filter: 'blur(6px)',
+    background: 'rgba(214,163,92,0.30)',
+    filter: 'blur(5px)',
   },
   dot: {
     position: 'absolute',
     inset: 0,
     borderRadius: '50%',
-    background: '#ff8c32',
-    boxShadow: '0 0 16px rgba(255,140,50,1), 0 0 32px rgba(255,140,50,0.5)',
+    background: '#d6a35c',
+    boxShadow: '0 0 12px rgba(214,163,92,0.72)',
   },
   brand: {
     color: '#ffffff',
@@ -188,14 +188,14 @@ const styles: Record<string, React.CSSProperties> = {
     WebkitTextFillColor: 'transparent',
   },
   badge: {
-    color: '#ff8c32',
+    color: '#e6bd7d',
     fontSize: 13,
     fontWeight: 500,
     letterSpacing: 2,
     padding: '3px 10px',
-    border: '1px solid rgba(255,140,50,0.4)',
+    border: '1px solid rgba(214,163,92,0.34)',
     borderRadius: 4,
-    background: 'rgba(255,140,50,0.08)',
+    background: 'rgba(214,163,92,0.08)',
   },
   label: {
     display: 'block',
@@ -209,13 +209,13 @@ const styles: Record<string, React.CSSProperties> = {
   input: {
     width: '100%',
     background:
-      'linear-gradient(180deg, rgba(0,0,0,0.4) 0%, rgba(255,255,255,0.02) 100%)',
-    border: '1px solid rgba(255,255,255,0.08)',
+      'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.10) 100%)',
+    border: '1px solid rgba(255,255,255,0.18)',
     borderRadius: 8,
     padding: '13px 16px',
     color: '#ffffff',
     fontSize: 14,
-    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.4)',
+    boxShadow: 'inset 0 1px 2px rgba(21,24,30,0.18)',
     outline: 'none',
     boxSizing: 'border-box',
     transition: 'border-color 0.2s',
@@ -232,7 +232,7 @@ const styles: Record<string, React.CSSProperties> = {
   btn: {
     width: '100%',
     marginTop: 28,
-    background: 'linear-gradient(180deg, #ff9540 0%, #e66a18 100%)',
+    background: 'linear-gradient(180deg, #e6bd7d 0%, #c98e48 100%)',
     color: 'white',
     textAlign: 'center',
     padding: 13,
@@ -240,8 +240,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     fontSize: 15,
     letterSpacing: 2,
-    boxShadow: '0 8px 24px rgba(255,140,50,0.35), inset 0 1px 0 rgba(255,255,255,0.3)',
-    border: '1px solid rgba(255,140,50,0.6)',
+    boxShadow: '0 8px 20px rgba(120,82,36,0.28), inset 0 1px 0 rgba(255,255,255,0.3)',
+    border: '1px solid rgba(214,163,92,0.52)',
     cursor: 'pointer',
   },
   btnDisabled: {

@@ -7,7 +7,7 @@
 import React from 'react';
 import type { BatchSlot } from '../../_shared/types';
 import { batchUiStyles, previewStyles } from '../../_shared/styles';
-import { PrettyUpload } from '../../_components/PrettyUpload';
+import { PrettyUpload, DebouncedTextarea } from '../../_components/PrettyUpload';
 
 export const BatchTab = React.memo(function BatchTab({
   batchSlots,
@@ -87,6 +87,14 @@ export const BatchTab = React.memo(function BatchTab({
             <PrettyUpload
               title={`${slot.name} 参考图`}
               hint="每个槽位可上传一张对应参考图"
+              onClear={
+                slot.base64
+                  ? () =>
+                      setBatchSlots((items) =>
+                        items.map((item, i) => (i === index ? { ...item, fileName: '', base64: '' } : item))
+                      )
+                  : undefined
+              }
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
@@ -131,13 +139,12 @@ export const BatchTab = React.memo(function BatchTab({
 
             <div style={{ height: 8 }} />
 
-            <textarea
-              className="textarea"
+            <DebouncedTextarea
               style={{ minHeight: 90 }}
               value={slot.prompt}
-              onChange={(e) =>
+              onChange={(v) =>
                 setBatchSlots((items) =>
-                  items.map((item, i) => (i === index ? { ...item, prompt: e.target.value } : item))
+                  items.map((item, i) => (i === index ? { ...item, prompt: v } : item))
                 )
               }
               placeholder={`${slot.name} 对应指令`}

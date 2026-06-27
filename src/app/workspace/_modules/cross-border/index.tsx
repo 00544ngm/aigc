@@ -11,7 +11,7 @@
 import React from 'react';
 import type { CrossBorderTemplate, RefImage } from '../../_shared/types';
 import { controlStyles, crossBorderStyles } from '../../_shared/styles';
-import { PrettyUpload } from '../../_components/PrettyUpload';
+import { PrettyUpload, DebouncedTextarea } from '../../_components/PrettyUpload';
 import { ImagePreviewList } from '../../_components/ImagePreviewList';
 
 export const CrossBorderTab = React.memo(function CrossBorderTab({
@@ -23,14 +23,17 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
   crossBorderMainRefs,
   setCrossBorderMainRefs,
   removeCrossBorderMainRef,
+  clearCrossBorderMainRefs,
 
   crossBorderAssistRefs,
   setCrossBorderAssistRefs,
   removeCrossBorderAssistRef,
+  clearCrossBorderAssistRefs,
 
   crossBorderMockRefs,
   setCrossBorderMockRefs,
   removeCrossBorderMockRef,
+  clearCrossBorderMockRefs,
 
   crossBorderProductInfo,
   setCrossBorderProductInfo,
@@ -49,8 +52,6 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
   setCrossBorderImageModel,
   onRefreshModels,
   visionKeySourceLabel,
-  defaultVisionModel,
-  defaultImageModel,
 
   crossBorderImageRatio,
   setCrossBorderImageRatio,
@@ -78,14 +79,17 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
   crossBorderMainRefs: RefImage[];
   setCrossBorderMainRefs: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeCrossBorderMainRef: (index: number) => void;
+  clearCrossBorderMainRefs: () => void;
 
   crossBorderAssistRefs: RefImage[];
   setCrossBorderAssistRefs: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeCrossBorderAssistRef: (index: number) => void;
+  clearCrossBorderAssistRefs: () => void;
 
   crossBorderMockRefs: RefImage[];
   setCrossBorderMockRefs: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeCrossBorderMockRef: (index: number) => void;
+  clearCrossBorderMockRefs: () => void;
 
   crossBorderProductInfo: string;
   setCrossBorderProductInfo: (v: string) => void;
@@ -104,8 +108,6 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
   setCrossBorderImageModel: (v: string) => void;
   onRefreshModels: () => void;
   visionKeySourceLabel: string;
-  defaultVisionModel: string;
-  defaultImageModel: string;
 
   crossBorderImageRatio: string;
   setCrossBorderImageRatio: (v: string) => void;
@@ -167,6 +169,7 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
         title="商品主参考图"
         hint="产品主体以这里为准，建议 1-3 张"
         multiple
+        onClear={crossBorderMainRefs.length ? clearCrossBorderMainRefs : undefined}
         onChange={(e) => addFiles(e, setCrossBorderMainRefs, crossBorderMainRefs)}
       >
         <ImagePreviewList images={crossBorderMainRefs} onRemove={removeCrossBorderMainRef} />
@@ -176,6 +179,7 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
         title="商品辅助参考图"
         hint="细节、配件、颜色、材质等辅助图，建议 2-5 张"
         multiple
+        onClear={crossBorderAssistRefs.length ? clearCrossBorderAssistRefs : undefined}
         onChange={(e) => addFiles(e, setCrossBorderAssistRefs, crossBorderAssistRefs)}
       >
         <ImagePreviewList images={crossBorderAssistRefs} onRemove={removeCrossBorderAssistRef} />
@@ -185,35 +189,33 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
         title="模仿套图"
         hint="上传想模仿的整套详情图、场景图或竞品图，最多 10 张更清晰"
         multiple
+        onClear={crossBorderMockRefs.length ? clearCrossBorderMockRefs : undefined}
         onChange={(e) => addFiles(e, setCrossBorderMockRefs, crossBorderMockRefs)}
       >
         <ImagePreviewList images={crossBorderMockRefs} onRemove={removeCrossBorderMockRef} />
       </PrettyUpload>
 
       <label className="label">商品基础信息</label>
-      <textarea
-        className="textarea"
+      <DebouncedTextarea
         style={{ minHeight: 88 }}
         value={crossBorderProductInfo}
-        onChange={(e) => setCrossBorderProductInfo(e.target.value)}
+        onChange={setCrossBorderProductInfo}
         placeholder="商品名称、尺寸、颜色、品牌名、核心卖点等。可以不填，系统会优先看图。"
       />
 
       <label className="label">新图画面描述 / 额外要求</label>
-      <textarea
-        className="textarea"
+      <DebouncedTextarea
         style={{ minHeight: 90 }}
         value={crossBorderExtra}
-        onChange={(e) => setCrossBorderExtra(e.target.value)}
+        onChange={setCrossBorderExtra}
         placeholder="例如：生成 Amazon 主图，白底，产品居中，占画面 85%，质感高级，不要文字。"
       />
 
       <label className="label">负向提示词</label>
-      <textarea
-        className="textarea"
+      <DebouncedTextarea
         style={{ minHeight: 86 }}
         value={crossBorderNegativePrompt}
-        onChange={(e) => setCrossBorderNegativePrompt(e.target.value)}
+        onChange={setCrossBorderNegativePrompt}
         placeholder="禁止出现水印、文字乱码、人脸、改变产品结构等"
       />
 
@@ -261,10 +263,10 @@ export const CrossBorderTab = React.memo(function CrossBorderTab({
         }}
       >
         <div>
-          生指令对接：<strong style={{ color: '#fed7aa' }}>{defaultVisionModel}</strong>
+          生指令对接：<strong style={{ color: '#fed7aa' }}>{crossBorderPromptModel}</strong>
         </div>
         <div>
-          出图对接：<strong style={{ color: '#fed7aa' }}>{defaultImageModel}</strong>
+          出图对接：<strong style={{ color: '#fed7aa' }}>{crossBorderImageModel}</strong>
         </div>
         <div>
           Key 来源：<strong style={{ color: '#fed7aa' }}>{visionKeySourceLabel}</strong>

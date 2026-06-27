@@ -1,23 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@/lib/serverClient';
 
 export const dynamic = 'force-dynamic';
 
-function getEnv(name: string) {
-  return process.env[name] || '';
-}
-
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('缺少 Supabase 环境变量：NEXT_PUBLIC_SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY');
-  }
-
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return createServerClient();
 }
 
 function getBearerToken(req: NextRequest) {
@@ -26,7 +13,7 @@ function getBearerToken(req: NextRequest) {
 }
 
 async function requireAdmin(req: NextRequest) {
-  const supabaseAdmin = createAdminClient();
+  const adminClient = createAdminClient();
   const token = getBearerToken(req);
 
   if (!token) throw new Error('未登录或 token 为空。');
@@ -34,13 +21,13 @@ async function requireAdmin(req: NextRequest) {
   const {
     data: { user },
     error: userError,
-  } = await supabaseAdmin.auth.getUser(token);
+  } = await adminClient.auth.getUser(token);
 
   if (userError || !user) throw new Error('登录状态失效，请重新登录。');
 
-  const { data: profile, error: profileError } = await supabaseAdmin
+  const { data: profile, error: profileError } = await adminClient
     .from('profiles')
-    .select('id,email,role,status')
+    .select('id,username,role,status')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -48,18 +35,18 @@ async function requireAdmin(req: NextRequest) {
   if (profile.role !== 'admin' || profile.status !== 'active')
     throw new Error('当前账号不是 active admin，不能修改员工资料。');
 
-  return { supabaseAdmin };
+  return { adminClient };
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const { supabaseAdmin } = await requireAdmin(req);
+    const { adminClient } = await requireAdmin(req);
     const body = await req.json().catch(() => ({}));
 
     const id = String(body.id || '').trim();
-    const email = String(body.email || '').trim().toLowerCase();
+    const username = String(body.username || '').trim().toLowerCase();
 
-    if (!id && !email) throw new Error('缺少员工 id 或 email。');
+    if (!id && !username) throw new Error('缺少员工 id 或 username。');
 
     const updates: any = { updated_at: new Date().toISOString() };
 
@@ -69,7 +56,7 @@ export async function POST(req: NextRequest) {
     if (typeof body.fullName === 'string') updates.full_name = body.fullName.trim() || null;
     if ('apiGroupId' in body) updates.api_group_id = body.apiGroupId ? String(body.apiGroupId) : null;
 
-    // 员工独立 Key 字段（来自 sanhe_per_user_keys.sql）
+    // 员工独立 Key 字段（本地 PostgreSQL profiles 字段）
     if ('imageBaseUrl' in body)
       updates.image_base_url = body.imageBaseUrl ? String(body.imageBaseUrl).trim() : null;
     if ('imageApiKey' in body)
@@ -101,12 +88,12 @@ export async function POST(req: NextRequest) {
       const keys = Object.keys(workingUpdates).filter((k) => k !== 'updated_at');
       if (keys.length === 0) {
         throw new Error(
-          `❌ 所有要更新的字段在 profiles 表都不存在。请到 Supabase Dashboard → SQL Editor 运行 supabase/sanhe_per_user_keys.sql。已跳过：${skippedFields.join(', ')}`
+          `❌ 所有要更新的字段在本地 profiles 表都不存在。请先运行 npm run db:init 或核对 scripts/schema.sql。已跳过：${skippedFields.join(', ')}`
         );
       }
 
-      let query = supabaseAdmin.from('profiles').update(workingUpdates);
-      query = id ? query.eq('id', id) : query.eq('email', email);
+      let query = adminClient.from('profiles').update(workingUpdates);
+      query = id ? query.eq('id', id) : query.eq('username', username);
 
       const { error } = await query;
 
@@ -116,7 +103,7 @@ export async function POST(req: NextRequest) {
           ok: true,
           message: '员工资料已更新。',
           warning: skippedFields.length > 0
-            ? `⚠️ 以下字段在数据库不存在，已跳过未保存：${skippedFields.join(', ')}。请到 Supabase 跑 supabase/sanhe_per_user_keys.sql 让这些字段生效。`
+            ? `⚠️ 以下字段在本地 PostgreSQL 不存在，已跳过未保存：${skippedFields.join(', ')}。请运行 npm run db:init 或核对 scripts/schema.sql。`
             : undefined,
           skippedFields,
         });
@@ -126,7 +113,7 @@ export async function POST(req: NextRequest) {
       const msg = error.message || '';
 
       // 尝试从错误信息提取缺失的列名
-      // Supabase / PostgREST 常见错误格式：
+      // 兼容本地 PostgreSQL 与旧 PostgREST 风格的缺列错误格式：
       //   "Could not find the 'api_note' column of 'profiles' in the schema cache"
       //   "column profiles.api_note does not exist"
       const m1 = msg.match(/Could not find the ['"`]?(\w+)['"`]? column/);
@@ -147,7 +134,7 @@ export async function POST(req: NextRequest) {
     const finalMsg = lastError?.message || '未知错误';
     if (finalMsg.includes('column') || finalMsg.includes('Could not find')) {
       throw new Error(
-        `❌ 保存失败：数据库表 profiles 缺少字段。请到 Supabase Dashboard → SQL Editor 粘贴运行 supabase/sanhe_per_user_keys.sql。\n\n已跳过：${skippedFields.join(', ') || '（无）'}\n原始错误：${finalMsg}`
+        `❌ 保存失败：本地数据库表 profiles 缺少字段。请运行 npm run db:init 或核对 scripts/schema.sql。\n\n已跳过：${skippedFields.join(', ') || '（无）'}\n原始错误：${finalMsg}`
       );
     }
     throw new Error(`更新员工资料失败：${finalMsg}`);

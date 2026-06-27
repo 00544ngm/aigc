@@ -7,7 +7,7 @@
 import React from 'react';
 import type { RefImage } from '../../_shared/types';
 import { previewStyles } from '../../_shared/styles';
-import { PrettyUpload } from '../../_components/PrettyUpload';
+import { PrettyUpload, DebouncedTextarea } from '../../_components/PrettyUpload';
 
 export const ReverseTab = React.memo(function ReverseTab({
   reverseImage,
@@ -37,6 +37,7 @@ export const ReverseTab = React.memo(function ReverseTab({
       <PrettyUpload
         title="上传图片"
         hint="上传需要分析的图片，系统会输出可复制的生图指令"
+        onClear={reverseImage ? clearReverseImage : undefined}
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
@@ -63,17 +64,16 @@ export const ReverseTab = React.memo(function ReverseTab({
       ) : null}
 
       <label className="label">生图指令模板</label>
-      <textarea className="textarea" value={reverseTemplate} onChange={(e) => setReverseTemplate(e.target.value)} />
+      <DebouncedTextarea value={reverseTemplate} onChange={setReverseTemplate} />
 
       <button className="btn" onClick={onReversePrompt}>
         🔮 分析图片，生成生图指令
       </button>
 
       <label className="label">输出的生图指令窗口</label>
-      <textarea
-        className="textarea"
+      <DebouncedTextarea
         value={reverseOutput}
-        onChange={(e) => setReverseOutput(e.target.value)}
+        onChange={setReverseOutput}
         placeholder="输出会显示在这里，可继续编辑"
       />
 

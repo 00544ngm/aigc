@@ -15,6 +15,7 @@ export const ImageToImageTab = React.memo(function ImageToImageTab({
   commonRefs,
   setCommonRefs,
   removeCommonRef,
+  clearCommonRefs,
   imageCount,
   setImageCount,
   imageRatio,
@@ -27,6 +28,7 @@ export const ImageToImageTab = React.memo(function ImageToImageTab({
   commonRefs: RefImage[];
   setCommonRefs: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeCommonRef: (index: number) => void;
+  clearCommonRefs: () => void;
   imageCount: number;
   setImageCount: (n: number) => void;
   imageRatio: string;
@@ -46,6 +48,7 @@ export const ImageToImageTab = React.memo(function ImageToImageTab({
         title="通用参考图"
         hint="支持 PNG / JPG / WEBP，可多选。上传后会显示缩略图。"
         multiple
+        onClear={commonRefs.length ? clearCommonRefs : undefined}
         onChange={async (e) => {
           const count = (e.target.files || []).length;
           await addFiles(e, setCommonRefs, commonRefs);

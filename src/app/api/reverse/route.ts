@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { cleanupOldUsageLogs } from '@/lib/usageLogs';
+import { buildUsageLogPrompt } from '@/lib/usageLogDetails';
 
 export const dynamic = 'force-dynamic';
 
 type Profile = {
   id: string;
-  email: string | null;
+  username: string | null;
   full_name: string | null;
   role: string;
   status: string;
@@ -114,16 +115,7 @@ function computeBackoff(attempt: number, retryAfter: string | null): number {
 }
 
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('缺少 Supabase 环境变量');
-  }
-
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return getSupabaseAdmin();
 }
 
 async function getCurrentUser(req: NextRequest) {
@@ -144,12 +136,12 @@ async function getCurrentUser(req: NextRequest) {
   // 第一步：只读基础字段（绝对存在）
   const { data: baseProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('id,email,full_name,role,status,api_group_id')
+    .select('id,username,full_name,role,status,api_group_id')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) throw new Error(`读取账号资料失败：${profileError.message}`);
-  if (!baseProfile) throw new Error(`员工档案不存在：${user.email}`);
+  if (!baseProfile) throw new Error(`员工档案不存在：${user.username}`);
   if (baseProfile.status !== 'active') throw new Error('账号已被禁用，请联系管理员');
 
   // 第二步：容错读员工 Key 字段（未跑迁移时为空）
@@ -180,7 +172,7 @@ async function getApiConfig(
       defaultModel: profile.vision_default_model || 'gemini-3.1-pro-preview',
       models: profile.vision_models || profile.vision_default_model || '',
       groupId: null,
-      groupName: `员工 ${profile.email || ''} 个人 Key`,
+      groupName: `员工 ${profile.username || ''} 个人 Key`,
       source: 'user',
     };
   }
@@ -375,11 +367,17 @@ export async function POST(req: NextRequest) {
 
     if (!inputImages.length) throw new Error('请先上传图片，再进行反推指令');
 
-    const isMockMode = getEnv('AI_MOCK_MODE') !== 'false';
+    const mockEnv = getEnv('AI_MOCK_MODE').trim().toLowerCase();
+    const isMockMode = mockEnv === 'true' || mockEnv === '1';
 
     const finalInstruction =
       instructionTemplate ||
       '请根据上传图片输出结构化生图提示词，覆盖主体、形状、颜色、材质、比例、构图、背景、光照、卖点 9 个维度。';
+    const usagePrompt = buildUsageLogPrompt({
+      module: 'reverse_prompt',
+      rawPrompt: finalInstruction,
+      sentPrompts: [{ label: '反推识图指令', prompt: finalInstruction }],
+    });
 
     // ---------- MOCK 模式 ----------
     if (isMockMode) {
@@ -402,11 +400,11 @@ export async function POST(req: NextRequest) {
 
       await supabaseAdmin.from('usage_logs').insert({
         user_id: profile.id,
-        email: profile.email || user.email,
+        username: profile.username || user.username,
         action: 'reverse_prompt',
         model,
         image_count: 0,
-        prompt: null,
+        prompt: usagePrompt,
         result_url: null,
         api_group_id: visionConfig.groupId || null,
         api_group_name: visionConfig.groupName || null,
@@ -464,11 +462,11 @@ export async function POST(req: NextRequest) {
 
     await supabaseAdmin.from('usage_logs').insert({
       user_id: profile.id,
-      email: profile.email || user.email,
+      username: profile.username || user.username,
       action: 'reverse_prompt',
       model,
       image_count: 0,
-      prompt: null,
+      prompt: usagePrompt,
       result_url: null,
       api_group_id: visionConfig.groupId || null,
       api_group_name: visionConfig.groupName || null,

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
 type Profile = {
   id: string;
-  email: string | null;
+  username: string | null;
   role: string;
   status: string;
 };
@@ -24,21 +24,8 @@ const DEFAULT_TEMPLATE = {
   sort_order: 10,
 };
 
-function getEnv(name: string) {
-  return process.env[name] || '';
-}
-
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('缺少 Supabase 环境变量，请检查 NEXT_PUBLIC_SUPABASE_URL 和 SUPABASE_SERVICE_ROLE_KEY');
-  }
-
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return getSupabaseAdmin();
 }
 
 function getBearerToken(req: NextRequest) {
@@ -61,12 +48,12 @@ async function getCurrentUser(req: NextRequest) {
 
   const { data: profile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('id,email,role,status')
+    .select('id,username,role,status')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) throw new Error(`读取账号资料失败：${profileError.message}`);
-  if (!profile) throw new Error(`员工档案不存在：${user.email}`);
+  if (!profile) throw new Error(`员工档案不存在：${user.username}`);
   if (profile.status !== 'active') throw new Error('账号已被禁用，请联系管理员。');
 
   return { user, profile: profile as Profile, supabaseAdmin };
@@ -109,7 +96,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         templates: [DEFAULT_TEMPLATE],
-        warning: `cross_border_templates 表可能还没创建，当前使用内置模板。请运行 supabase/cross_border_templates.sql。错误：${error.message}`,
+        warning: `cross_border_templates 表可能还没创建，当前使用内置模板。请运行本地 PostgreSQL 建表脚本。错误：${error.message}`,
       });
     }
 
@@ -141,7 +128,7 @@ export async function POST(req: NextRequest) {
         .select()
         .single();
 
-      if (error) throw new Error(`更新跨境模板失败：${error.message}。请先运行 supabase/cross_border_templates.sql`);
+      if (error) throw new Error(`更新跨境模板失败：${error.message}。请先运行本地 PostgreSQL 建表脚本`);
       return NextResponse.json({ ok: true, template: data, message: '跨境模板已更新。' });
     }
 
@@ -151,7 +138,7 @@ export async function POST(req: NextRequest) {
       .select()
       .single();
 
-    if (error) throw new Error(`新增跨境模板失败：${error.message}。请先运行 supabase/cross_border_templates.sql`);
+    if (error) throw new Error(`新增跨境模板失败：${error.message}。请先运行本地 PostgreSQL 建表脚本`);
     return NextResponse.json({ ok: true, template: data, message: '跨境模板已新增。' });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || String(err) }, { status: 400 });

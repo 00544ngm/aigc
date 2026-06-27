@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@/lib/serverClient';
+import { listImageProvidersForApi } from '@/lib/imageProviders';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,14 +16,7 @@ function getEnv(name: string) {
 }
 
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !serviceRoleKey) return null;
-
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return createServerClient();
 }
 
 async function getProfileFromToken(
@@ -44,7 +38,7 @@ async function getProfileFromToken(
   // 第一步：只读基础字段
   const { data: baseProfile } = await supabaseAdmin
     .from('profiles')
-    .select('id,email,role,status,api_group_id')
+    .select('id,username,role,status,api_group_id')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -112,14 +106,14 @@ export async function GET(req: NextRequest) {
     imageModels = splitModels(profile.image_models);
     if (!imageModels.length) imageModels = [imageModel];
     keySource = 'user';
-    groupName = `员工 ${profile.email} 个人 Key`;
+    groupName = `员工 ${profile.username} 个人 Key`;
   }
   if (profile?.vision_api_key && profile?.vision_default_model) {
     visionModel = profile.vision_default_model;
     visionModels = splitModels(profile.vision_models);
     if (!visionModels.length) visionModels = [visionModel];
     keySource = keySource === 'user' ? 'user' : 'user';
-    groupName = `员工 ${profile.email} 个人 Key`;
+    groupName = `员工 ${profile.username} 个人 Key`;
   }
 
   // ② 接口分组（个人没配的字段才走分组）
@@ -153,6 +147,15 @@ export async function GET(req: NextRequest) {
     if (!visionModels.length) visionModels = [visionModel];
   }
 
+  // === 多供应商：把可选的出图供应商(openai / gemini)整理给前端下拉，前端据此「自由选择」===
+  // 仅当 .env 配齐 GEMINI_API_KEY 时，gemini 才会出现在列表里；否则列表只有 openai 一项。
+  const providers = listImageProvidersForApi({
+    openaiModels: imageModels,
+    openaiDefaultModel: imageModel,
+    openaiLabel: `OpenAI / 中转（${groupName}）`,
+    getEnv,
+  });
+
   return NextResponse.json({
     imageModels,
     visionModels,
@@ -161,5 +164,6 @@ export async function GET(req: NextRequest) {
     apiGroupId: null,
     apiGroupName: groupName,
     keySource,
+    providers,
   });
 }

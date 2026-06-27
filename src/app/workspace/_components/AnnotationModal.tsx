@@ -25,12 +25,14 @@ function ToolButton({ active, children, onClick }: { active: boolean; children: 
 
 export function AnnotationModal({
   annotation,
+  token,
   onClose,
   onChange,
   onSaved,
   onUseForEdit,
 }: {
   annotation: AnnotationState;
+  token?: string | null;
   onClose: () => void;
   onChange: (value: AnnotationState) => void;
   onSaved: (dataUrl: string) => void;
@@ -56,6 +58,9 @@ export function AnnotationModal({
     const canvas = canvasEl;
     const ctx = ctxEl;
 
+    // 每次加载新图片时清空撤销历史，避免撤销到上一张图的标注状态
+    historyRef.current = [];
+
     function drawMessage(message: string, color = '#f97316') {
       canvas.width = 760;
       canvas.height = 420;
@@ -74,7 +79,10 @@ export function AnnotationModal({
       if (/^https?:\/\//i.test(source)) {
         const res = await fetch('/api/image-to-base64', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify({ url: source }),
         });
 
@@ -137,7 +145,7 @@ export function AnnotationModal({
     return () => {
       cancelled = true;
     };
-  }, [imageUrl]);
+  }, [imageUrl, token]);
 
   function getPoint(event: React.MouseEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current;
@@ -310,30 +318,36 @@ export function AnnotationModal({
     e.currentTarget.value = '';
   }
 
+  function tryExportCanvas(canvas: HTMLCanvasElement): string | null {
+    try {
+      // 先尝试导出；如果图片已通过 api/image-to-base64 转码为 data URL，
+      // 则不会有跨域问题；若是远程 URL 且无 CORS 头，toDataURL 会抛出 SecurityError
+      return canvas.toDataURL('image/png');
+    } catch (err: any) {
+      // SecurityError: Tainted canvases may not be exported
+      if (err?.name === 'SecurityError') {
+        alert('⚠️ 当前图片来自远程链接，浏览器安全策略不允许导出标注结果。\n\n请先点击画板上的图片卡片「下载」按钮下载原图，再用工具栏「导入」按钮重新放入画板，然后重新标注即可正常保存。');
+      } else {
+        alert(`标注保存失败：${err?.message || String(err)}`);
+      }
+      return null;
+    }
+  }
+
   function save() {
     const canvas = canvasRef.current;
-    if (!canvas) return '';
+    if (!canvas) return;
 
-    try {
-      const dataUrl = canvas.toDataURL('image/png');
-      onSaved(dataUrl);
-      return dataUrl;
-    } catch {
-      alert('标注保存失败：当前图片可能是远程链接且不允许浏览器导出。请先下载这张图，再用“导入图片”重新放入画板后标注。');
-      return '';
-    }
+    const dataUrl = tryExportCanvas(canvas);
+    if (dataUrl) onSaved(dataUrl);
   }
 
   function saveAndUseForEdit() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    try {
-      const dataUrl = canvas.toDataURL('image/png');
-      onUseForEdit(dataUrl, modalRefs, modalNote);
-    } catch {
-      alert('标注保存失败：当前图片可能是远程链接且不允许浏览器导出。请先下载这张图，再用“导入图片”重新放入画板后标注。');
-    }
+    const dataUrl = tryExportCanvas(canvas);
+    if (dataUrl) onUseForEdit(dataUrl, modalRefs, modalNote);
   }
 
   return (

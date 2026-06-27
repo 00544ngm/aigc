@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { ImagePlus, RotateCcw } from 'lucide-react';
 
 const STORAGE_KEY = 'sanhe-ui-background';
@@ -20,13 +21,20 @@ function applyBackground(dataUrl: string | null) {
 }
 
 export function BackgroundRuntime() {
+  const pathname = usePathname();
+
   useEffect(() => {
+    if (pathname === '/login') {
+      applyBackground(null);
+      return;
+    }
+
     try {
       applyBackground(localStorage.getItem(STORAGE_KEY));
     } catch {
       applyBackground(null);
     }
-  }, []);
+  }, [pathname]);
 
   return null;
 }
@@ -66,7 +74,7 @@ export function BackgroundPicker({ compact = false }: { compact?: boolean }) {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
-      // ignore local storage failures
+      // Ignore local storage failures.
     }
     applyBackground(null);
     setMessage('已恢复默认背景');

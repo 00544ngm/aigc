@@ -9,6 +9,8 @@ export type Result = {
   url: string;
   label?: string;
   revised_prompt?: string;
+  failed?: boolean;
+  error?: string;
 };
 
 export type RefImage = {
@@ -63,12 +65,15 @@ export type CrossBorderPlanHistory = {
 export type RegenParams = {
   module: 'image_to_image' | 'batch' | 'edit' | 'cross_border';
   model: string;
+  // 出图供应商：openai（官方/中转）或 gemini（Google）。选填，老数据缺省按 openai。
+  provider?: 'openai' | 'gemini';
   prompt: string;
   negativePrompt?: string;
   imageRatio?: string;
   imageSize?: string;
   references?: string[];
   editGuides?: string[];
+  requestBody?: any;
 };
 
 export type BoardItem = {
@@ -112,7 +117,7 @@ export type AnnotationState = {
 export type HistoryItem = {
   id: string;
   created_at: string;
-  email: string | null;
+  username: string | null;
   action: string;
   model: string;
   image_count: number;

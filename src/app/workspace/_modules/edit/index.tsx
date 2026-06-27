@@ -6,16 +6,18 @@
 
 import React from 'react';
 import type { RefImage } from '../../_shared/types';
-import { PrettyUpload } from '../../_components/PrettyUpload';
+import { PrettyUpload, DebouncedTextarea } from '../../_components/PrettyUpload';
 import { ImagePreviewList } from '../../_components/ImagePreviewList';
 
 export const EditTab = React.memo(function EditTab({
   editTargetImages,
   setEditTargetImages,
   removeEditTarget,
+  clearEditTargets,
   editGuideImages,
   setEditGuideImages,
   removeEditGuide,
+  clearEditGuides,
   editPrompt,
   setEditPrompt,
   imageCount,
@@ -26,9 +28,11 @@ export const EditTab = React.memo(function EditTab({
   editTargetImages: RefImage[];
   setEditTargetImages: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeEditTarget: (index: number) => void;
+  clearEditTargets: () => void;
   editGuideImages: RefImage[];
   setEditGuideImages: React.Dispatch<React.SetStateAction<RefImage[]>>;
   removeEditGuide: (index: number) => void;
+  clearEditGuides: () => void;
   editPrompt: string;
   setEditPrompt: (v: string) => void;
   imageCount: number;
@@ -46,6 +50,7 @@ export const EditTab = React.memo(function EditTab({
         title="待修改图片"
         hint="这里放需要被修改的图片。建议优先放标注后的待修改图。"
         multiple
+        onClear={editTargetImages.length ? clearEditTargets : undefined}
         onChange={(e) => addFiles(e, setEditTargetImages, editTargetImages)}
       >
         <ImagePreviewList images={editTargetImages} onRemove={removeEditTarget} />
@@ -55,16 +60,16 @@ export const EditTab = React.memo(function EditTab({
         title="调整参考图"
         hint="这里放替换配件、局部材质、颜色、结构等参考图，可多张。"
         multiple
+        onClear={editGuideImages.length ? clearEditGuides : undefined}
         onChange={(e) => addFiles(e, setEditGuideImages, editGuideImages)}
       >
         <ImagePreviewList images={editGuideImages} onRemove={removeEditGuide} />
       </PrettyUpload>
 
       <label className="label">局部修改指令</label>
-      <textarea
-        className="textarea"
+      <DebouncedTextarea
         value={editPrompt}
-        onChange={(e) => setEditPrompt(e.target.value)}
+        onChange={setEditPrompt}
         placeholder="例如：请把红圈位置改成参考图里的金属接口，保持主体不变，只替换这个局部配件。"
       />
 

@@ -18,9 +18,9 @@ export const Header = React.memo(function Header({ title, role }: { title: strin
         <span className="logo-dot" />
         <span>SANHE</span>
         <span className="badge">三合跨境内部专用版</span>
-        <span style={{ color: '#94a3b8', fontSize: 13 }}>{title}</span>
+        <span style={{ color: 'var(--text-lo)', fontSize: 13 }}>{title}</span>
       </div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         {role && <span className="badge">{role}</span>}
         {role === 'admin' ? <BackgroundPicker compact /> : null}
         <button className="btn secondary small" onClick={() => router.push('/workspace')}><Palette size={15}/> 工作台</button>

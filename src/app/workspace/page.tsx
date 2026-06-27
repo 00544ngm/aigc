@@ -17,11 +17,11 @@
  * 渐进式重构原则：state 和 effect 全部保持不变，只挪走 UI 和样式。员工日常使用应零感知。
  */
 
-import { useEffect, useRef, useState } from 'react';
-import JSZip from 'jszip';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { ZoomIn, PenLine, Pencil, RefreshCw, Download, Trash2, Copy, Brain } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { useSessionGuard } from '@/components/useSessionGuard';
+import { normalizeImageResults, summarizeImageResponseError } from '@/lib/imageResponses';
 
 import dynamic from 'next/dynamic';
 
@@ -48,12 +48,20 @@ import {
   railStyles,
 } from './_shared/styles';
 import { defaultApiSettings } from './_shared/utils';
+import {
+  getClientImageConcurrency,
+  getClientImageRetryLimit,
+  getImageRetryDelayMs,
+  isRetryableImageError,
+  sanitizeUpstreamErrorMessage,
+} from './_shared/imageRetry';
 
 // 通用组件
 import { AnnotationModal } from './_components/AnnotationModal';
 import { CanvasToolbar } from './_components/CanvasToolbar';
 import { CrossBorderPlanModal } from './_components/CrossBorderPlanModal';
 import { ModeButton } from './_components/ModeButton';
+import { DebouncedTextarea } from './_components/PrettyUpload';
 
 // 6 个业务模块（动态导入，按需加载，减少首屏体积）
 const BatchTab = dynamic(() => import('./_modules/batch').then((m) => ({ default: m.BatchTab })), { ssr: false, loading: () => <div className="card" style={{ padding: 20 }}>加载中...</div> });
@@ -112,6 +120,15 @@ export default function WorkspacePage() {
   const [model, setModel] = useState('gpt-image-2-all');
   const [imageModels, setImageModels] = useState<string[]>(['gpt-image-2-all']);
   const [visionModels, setVisionModels] = useState<string[]>(['gemini-3.1-pro-preview']);
+
+  // 出图供应商：让员工自由选择用 openai(官方/中转) 还是 gemini(Google)。列表来自 /api/models。
+  const [providers, setProviders] = useState<Array<{ id: string; label: string; models: string[]; defaultModel: string }>>([
+    { id: 'openai', label: 'OpenAI / 中转', models: ['gpt-image-2-all'], defaultModel: 'gpt-image-2-all' },
+  ]);
+  const [provider, setProvider] = useState<'openai' | 'gemini'>(() => {
+    if (typeof window === 'undefined') return 'openai';
+    return window.localStorage.getItem('sanhe-image-provider') === 'gemini' ? 'gemini' : 'openai';
+  });
 
   // 当前 API Key 对接信息（来源 + 默认模型），用于界面展示「我对接的是哪个」
   const [modelInfo, setModelInfo] = useState<{
@@ -187,8 +204,11 @@ export default function WorkspacePage() {
   const [crossBorderDesignRunning, setCrossBorderDesignRunning] = useState(false);
   const [crossBorderRunningMessage, setCrossBorderRunningMessage] = useState('');
 
+  // 生成锁：防止快速连续点击发起多轮重叠的生图请求
+  const generatingRef = useRef(false);
   const [status, setStatus] = useState('等待操作');
   const [boardItems, setBoardItems] = useState<BoardItem[]>([]);
+  const [retryingFailedImages, setRetryingFailedImages] = useState(false);
   const [selectedBoardIds, setSelectedBoardIds] = useState<Set<string>>(new Set());
   // 画布图片查看器（lightbox）：存当前查看图片在「可查看图片列表」中的下标
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -209,6 +229,12 @@ export default function WorkspacePage() {
   const boardRestoredRef = useRef(false);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const providerRef = useRef(provider);
+  providerRef.current = provider;
+  const failedRetryableCount = useMemo(
+    () => boardItems.filter((item) => item.status === 'error' && !!item.regenParams).length,
+    [boardItems]
+  );
 
   useEffect(() => {
     if (!ready || !token) return;
@@ -218,6 +244,11 @@ export default function WorkspacePage() {
     restoreSavedBoard();
     restoreSavedTabAndPlans();
   }, [ready, token]);
+
+  // 记住员工选择的出图供应商，刷新后保持不变。
+  useEffect(() => {
+    try { localStorage.setItem('sanhe-image-provider', provider); } catch {}
+  }, [provider]);
 
   // 跨境方案每次变化时自动持久化，刷新后可恢复；同时同步更新当前批次的历史方案
   // 用序列化比较避免内容未变时重复写入 localStorage，减少 UI 卡顿
@@ -232,25 +263,33 @@ export default function WorkspacePage() {
     }
   }, [crossBorderPlans]);
 
+  // 拖拽：使用 requestAnimationFrame 批量更新位置，
+  // 避免每次 mousemove 触发 setState 导致全量 re-render 造成卡顿。
   useEffect(() => {
     if (!dragging) return;
     const drag = dragging;
+    let rafPending = false;
+    let latestX = drag.originX;
+    let latestY = drag.originY;
 
     function handleMove(event: MouseEvent) {
       const dx = (event.clientX - drag.startX) / zoomRef.current;
       const dy = (event.clientY - drag.startY) / zoomRef.current;
+      latestX = Math.max(0, drag.originX + dx);
+      latestY = Math.max(0, drag.originY + dy);
 
-      setBoardItems((items) =>
-        items.map((item) =>
-          item.id === drag.id
-            ? {
-                ...item,
-                x: Math.max(0, drag.originX + dx),
-                y: Math.max(0, drag.originY + dy),
-              }
-            : item
-        )
-      );
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        setBoardItems((items) =>
+          items.map((item) =>
+            item.id === drag.id
+              ? { ...item, x: latestX, y: latestY }
+              : item
+          )
+        );
+      });
     }
 
     function handleUp() {
@@ -305,11 +344,30 @@ export default function WorkspacePage() {
         defaultVisionModel: json.defaultVisionModel || nextVisionModels[0],
       });
 
-      if (tabRef.current === 'reverse') {
-        setModel(json.defaultVisionModel || nextVisionModels[0]);
-      } else {
-        setModel(json.defaultImageModel || nextImageModels[0]);
-      }
+      // 多供应商：记录可选供应商；若当前所选供应商已不可用（如 gemini 未配置），回退到 openai。
+      const nextProviders =
+        Array.isArray(json.providers) && json.providers.length
+          ? json.providers
+          : [{
+              id: 'openai',
+              label: json.apiGroupName ? `OpenAI / 中转（${json.apiGroupName}）` : 'OpenAI / 中转',
+              models: nextImageModels,
+              defaultModel: json.defaultImageModel || nextImageModels[0],
+            }];
+      setProviders(nextProviders);
+      setProvider((cur) => (nextProviders.some((p: any) => p.id === cur) ? cur : 'openai'));
+
+      // 仅在模型列表变化导致当前选择的模型不可用时才回退到默认值，
+      // 否则保留用户手动选择的模型，避免「刷新模型」后选择被覆盖。
+      setModel((current) => {
+        if (tabRef.current === 'reverse') {
+          return nextVisionModels.includes(current) ? current : (json.defaultVisionModel || nextVisionModels[0]);
+        }
+        // 非识图：用「当前供应商」的模型列表校验/回退，避免切到 gemini 后仍残留 openai 模型名。
+        const activeProv = nextProviders.find((p: any) => p.id === providerRef.current) || nextProviders[0];
+        const cands: string[] = activeProv?.models?.length ? activeProv.models : nextImageModels;
+        return cands.includes(current) ? current : (activeProv?.defaultModel || cands[0]);
+      });
 
       setStatus('模型配置已刷新');
     } catch (err: any) {
@@ -608,7 +666,7 @@ export default function WorkspacePage() {
         <h2>SANHE 加载失败</h2>
         <p className="error">{error}</p>
         <p className="notice">
-          常见原因：.env.local 缺少 SUPABASE_SERVICE_ROLE_KEY；没有运行 supabase/schema.sql；Supabase profiles 表没有当前登录账号。
+          常见原因：.env.local 缺少 DATABASE_URL 或 AUTH_SECRET；没有运行 npm run db:init；profiles 表没有当前登录账号。
         </p>
         <button className="btn" onClick={() => (location.href = '/login')}>
           返回登录页
@@ -648,6 +706,10 @@ export default function WorkspacePage() {
     setCommonRefs((items) => items.filter((_, i) => i !== index));
   }
 
+  function clearCommonRefs() {
+    setCommonRefs([]);
+  }
+
   function removeEditRef(index: number) {
     setEditRefs((items) => items.filter((_, i) => i !== index));
   }
@@ -656,20 +718,40 @@ export default function WorkspacePage() {
     setEditTargetImages((items) => items.filter((_, i) => i !== index));
   }
 
+  function clearEditTargets() {
+    setEditTargetImages([]);
+  }
+
   function removeEditGuide(index: number) {
     setEditGuideImages((items) => items.filter((_, i) => i !== index));
+  }
+
+  function clearEditGuides() {
+    setEditGuideImages([]);
   }
 
   function removeCrossBorderMainRef(index: number) {
     setCrossBorderMainRefs((items) => items.filter((_, i) => i !== index));
   }
 
+  function clearCrossBorderMainRefs() {
+    setCrossBorderMainRefs([]);
+  }
+
   function removeCrossBorderAssistRef(index: number) {
     setCrossBorderAssistRefs((items) => items.filter((_, i) => i !== index));
   }
 
+  function clearCrossBorderAssistRefs() {
+    setCrossBorderAssistRefs([]);
+  }
+
   function removeCrossBorderMockRef(index: number) {
     setCrossBorderMockRefs((items) => items.filter((_, i) => i !== index));
+  }
+
+  function clearCrossBorderMockRefs() {
+    setCrossBorderMockRefs([]);
   }
 
   function toggleBatchSelection(index: number) {
@@ -757,6 +839,19 @@ export default function WorkspacePage() {
   }
 
   function normalizeImages(json: any): Result[] {
+    const failed = Array.isArray(json?.failed)
+      ? json.failed
+          .map((item: any, index: number) => ({
+            url: '',
+            label: item?.label || `生成结果 ${index + 1}`,
+            failed: true,
+            error: sanitizeUpstreamErrorMessage(item?.error || item?.label, '生成失败，未返回图片'),
+          }))
+          .filter((item: Result) => item.error || item.label)
+      : [];
+    const normalized = normalizeImageResults(json);
+    if (normalized.length || failed.length) return [...normalized, ...failed];
+
     const rawImages = json?.images || [];
 
     if (Array.isArray(rawImages) && rawImages.length > 0) {
@@ -773,9 +868,11 @@ export default function WorkspacePage() {
             url: item.url || item.image_url || item.result_url || '',
             label: item.label || item.revised_prompt || `生成结果 ${index + 1}`,
             revised_prompt: item.revised_prompt,
+            failed: item.failed,
+            error: item.error ? sanitizeUpstreamErrorMessage(item.error, '生成失败，未返回图片') : undefined,
           };
         })
-        .filter((item: Result) => item.url);
+        .filter((item: Result) => item.url || item.failed);
     }
 
     const singleUrl = json?.image_url || json?.result_url || json?.url;
@@ -807,12 +904,13 @@ export default function WorkspacePage() {
           id: `${Date.now()}-${Math.random().toString(16).slice(2)}-${index}`,
           url: img.url,
           title: img.label || img.revised_prompt || `生成结果 ${order + 1}`,
-          note: sourcePrompt,
+          note: img.failed ? img.error || img.label || '生成失败，未返回图片' : sourcePrompt,
           x: 70 + col * 320,
           y: 70 + row * 420,
           width: 280,
           type: 'generated',
-          status: 'done',
+          status: img.failed ? 'error' : 'done',
+          errorText: img.failed ? img.error || img.label || '生成失败，未返回图片' : '',
         });
       });
 
@@ -856,6 +954,75 @@ export default function WorkspacePage() {
     return ids;
   }
 
+  function buildRegenParamsFromBody(body: any): RegenParams {
+    const rawModule = String(body.module || body.mode || 'image_to_image');
+    const moduleName = (
+      rawModule === 'batch' || rawModule === 'edit' || rawModule === 'cross_border' ? rawModule : 'image_to_image'
+    ) as RegenParams['module'];
+
+    return {
+      module: moduleName,
+      provider: body.provider || provider,
+      model: body.model || model,
+      prompt: body.prompt || '',
+      negativePrompt: body.negativePrompt || '',
+      imageRatio: body.imageRatio || '1:1',
+      imageSize: body.imageSize || '1024x1024',
+      references: Array.isArray(body.references) ? body.references : [],
+      editGuides: Array.isArray(body.editGuides) ? body.editGuides : [],
+      requestBody: { ...body, imageCount: 1 },
+    };
+  }
+
+  function attachTaskRegenParams(tasks: Array<{ id: string; body: any }>) {
+    if (!tasks.length) return;
+    const regenById = new Map(tasks.map((task) => [task.id, buildRegenParamsFromBody(task.body)]));
+    setBoardItems((items) =>
+      items.map((item) => {
+        const regenParams = regenById.get(item.id);
+        return regenParams ? { ...item, model: regenParams.model, regenParams } : item;
+      })
+    );
+  }
+
+  function buildRequestBodyFromRegenParams(regenParams: RegenParams) {
+    if (regenParams.requestBody && typeof regenParams.requestBody === 'object') {
+      return { ...regenParams.requestBody, imageCount: 1 };
+    }
+
+    return {
+      module: regenParams.module,
+      mode: regenParams.module,
+      provider: regenParams.provider || provider,
+      model: regenParams.model,
+      prompt: regenParams.prompt,
+      negativePrompt: regenParams.negativePrompt || '',
+      imageCount: 1,
+      imageRatio: regenParams.imageRatio || '1:1',
+      imageSize: regenParams.imageSize || '1024x1024',
+      references: regenParams.references || [],
+      editGuides: regenParams.editGuides || [],
+    };
+  }
+
+  function markPendingBoardItemsRetrying(ids: string[], attempt: number) {
+    if (!ids.length) return;
+    const message = `重试中(第${attempt}次)…`;
+    setBoardItems((items) =>
+      items.map((item) =>
+        ids.includes(item.id)
+          ? {
+              ...item,
+              status: 'pending',
+              title: message,
+              note: message,
+              errorText: '',
+            }
+          : item
+      )
+    );
+  }
+
   function fillPendingBoardItems(ids: string[], images: Result[], sourcePrompt: string) {
     setBoardItems((items) => {
       return items.map((item) => {
@@ -865,12 +1032,13 @@ export default function WorkspacePage() {
 
         const img = images[hitIndex];
 
-        if (!img) {
+        if (!img || img.failed || !img.url) {
+          const message = sanitizeUpstreamErrorMessage(img?.error || img?.label, '接口未返回这一张图片');
           return {
             ...item,
             status: 'error',
-            errorText: '接口未返回这一张图片',
-            note: '生成失败或未返回图片',
+            errorText: message,
+            note: message,
           };
         }
 
@@ -892,6 +1060,7 @@ export default function WorkspacePage() {
 
   function markPendingBoardItemsError(ids: string[], message: string) {
     if (!ids.length) return;
+    const safeMessage = sanitizeUpstreamErrorMessage(message);
 
     setBoardItems((items) =>
       items.map((item) =>
@@ -899,8 +1068,8 @@ export default function WorkspacePage() {
           ? {
               ...item,
               status: 'error',
-              errorText: message,
-              note: message,
+              errorText: safeMessage,
+              note: safeMessage,
             }
           : item
       )
@@ -926,7 +1095,7 @@ export default function WorkspacePage() {
   // ===== 前端逐张并发出图：每张图一个独立请求，哪张先回哪张先显示 =====
   // 这样每个 HTTP 请求都很短（只出一张图），远低于任何反向代理的超时阈值，
   // 从根上消除「整批塞进一个长请求」导致的网关 502；某张失败也只影响那一张。
-  async function fetchOneImage(reqBody: any, useToken: string, timeoutMs = 240000): Promise<Result[]> {
+  async function fetchOneImage(reqBody: any, useToken: string, timeoutMs = 70000): Promise<Result[]> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -938,14 +1107,67 @@ export default function WorkspacePage() {
       });
       let json: any = null;
       try { json = await res.json(); } catch { json = null; }
-      if (!res.ok) throw new Error(json?.error || `生成失败，HTTP ${res.status}`);
-      return normalizeImages(json);
+      if (!res.ok) {
+        const message = sanitizeUpstreamErrorMessage(
+          json?.error || json?.message || json?.errors?.[0] || json?.failed?.[0]?.error || summarizeImageResponseError(json),
+          `生成失败，HTTP ${res.status}`
+        );
+        const error = new Error(message) as Error & { status?: number; body?: any };
+        error.status = res.status;
+        error.body = json;
+        throw error;
+      }
+      const images = normalizeImages(json);
+      if (!images.length) {
+        const detail = summarizeImageResponseError(json);
+        const error = new Error(
+          sanitizeUpstreamErrorMessage(
+            detail ? `接口已返回，但没有拿到图片：${detail}` : '接口已返回，但没有拿到图片。'
+          )
+        ) as Error & { status?: number; body?: any };
+        error.status = 502;
+        error.body = json;
+        throw error;
+      }
+      return images;
     } catch (err: any) {
-      if (err?.name === 'AbortError') throw new Error('这张图等待超时，可点「重新生成」单独补出。');
+      if (err?.name === 'AbortError') {
+        const timeoutError = new Error('这张图等待超时，可点「重新生成」单独补出。') as Error & { status?: number };
+        timeoutError.name = 'AbortError';
+        timeoutError.status = 504;
+        throw timeoutError;
+      }
       throw err;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function fetchOneImageWithRetry(
+    task: { id: string; body: any; sourcePrompt: string },
+    useToken: string,
+    timeoutMs = 70000
+  ): Promise<Result[]> {
+    const retryLimit = getClientImageRetryLimit();
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= retryLimit; attempt++) {
+      if (attempt > 0) {
+        markPendingBoardItemsRetrying([task.id], attempt);
+        setStatus(`出图失败，正在自动重试第 ${attempt} 次…`);
+        await new Promise((resolve) => setTimeout(resolve, getImageRetryDelayMs(attempt)));
+      }
+
+      try {
+        const attemptBody = { ...task.body, allowProviderFallback: attempt >= retryLimit };
+        return await fetchOneImage(attemptBody, useToken, timeoutMs);
+      } catch (err: any) {
+        lastError = err;
+        if (attempt >= retryLimit || !isRetryableImageError(err)) break;
+      }
+    }
+
+    throw new Error(sanitizeUpstreamErrorMessage(lastError));
   }
 
   // 把若干「单图任务」用有限并发跑完：每个任务对应画板上一个占位框，
@@ -954,7 +1176,7 @@ export default function WorkspacePage() {
   async function runImageTasks(
     tasks: Array<{ id: string; body: any; sourcePrompt: string }>,
     useToken: string,
-    clientConcurrency = 6
+    clientConcurrency = getClientImageConcurrency()
   ): Promise<{ ok: number; fail: number; total: number; images: Result[] }> {
     const total = tasks.length;
     let okCount = 0;
@@ -968,7 +1190,7 @@ export default function WorkspacePage() {
         if (i >= tasks.length) return;
         const task = tasks[i];
         try {
-          const images = await fetchOneImage(task.body, useToken);
+          const images = await fetchOneImageWithRetry(task, useToken);
           if (images.length) {
             fillPendingBoardItems([task.id], images, task.sourcePrompt);
             collected.push(...images);
@@ -992,6 +1214,12 @@ export default function WorkspacePage() {
   }
 
   async function generate(module: 'image_to_image' | 'batch' | 'edit', batchIndexes?: number[]) {
+    // 防止快速连续点击发起多轮重叠生成
+    if (generatingRef.current) {
+      setStatus('已有生成任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     let pendingIds: string[] = [];
 
     try {
@@ -1000,6 +1228,7 @@ export default function WorkspacePage() {
         return;
       }
 
+      generatingRef.current = true;
       setStatus('生成中...');
 
       const body: any = {
@@ -1086,6 +1315,7 @@ ${slot.prompt}`.trim(),
       const expectedCount = Math.max(1, pendingLabels.length);
       const regenParams: RegenParams = {
         module,
+        provider,
         model: body.model,
         prompt: body.prompt,
         negativePrompt: body.negativePrompt,
@@ -1100,6 +1330,7 @@ ${slot.prompt}`.trim(),
       const sourcePrompt = body.prompt || globalPrompt;
       const baseBody = {
         mode: module,
+        provider,
         model: body.model,
         negativePrompt: body.negativePrompt,
         imageRatio: body.imageRatio,
@@ -1144,6 +1375,7 @@ ${slot.prompt}`.trim(),
         }));
       }
 
+      attachTaskRegenParams(tasks);
       const r = await runImageTasks(tasks, token);
       setStatus(r.ok ? `完成：成功 ${r.ok}/${r.total} 张，已放入画板` : '本次出图全部失败，请检查参考图或稍后重试。');
       await loadHistory();
@@ -1151,10 +1383,17 @@ ${slot.prompt}`.trim(),
       const message = `生成失败：${err?.message || String(err)}`;
       markPendingBoardItemsError(pendingIds, message);
       setStatus(message);
+    } finally {
+      generatingRef.current = false;
     }
   }
 
   async function reversePrompt() {
+    if (generatingRef.current) {
+      setStatus('已有任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     try {
       if (!token) {
         setStatus('登录 token 为空，请退出后重新登录。');
@@ -1166,6 +1405,7 @@ ${slot.prompt}`.trim(),
         return;
       }
 
+      generatingRef.current = true;
       setStatus('反推中...');
 
       const visionImage = await shrinkImageForReverse(reverseImage.base64);
@@ -1200,10 +1440,17 @@ ${slot.prompt}`.trim(),
       await loadHistory();
     } catch (err: any) {
       setStatus(`反推失败：${err?.message || String(err)}`);
+    } finally {
+      generatingRef.current = false;
     }
   }
 
   async function generateCrossBorderPrompt() {
+    if (generatingRef.current) {
+      setStatus('已有任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     try {
       if (!token) {
         setStatus('登录 token 为空，请退出后重新登录。');
@@ -1214,6 +1461,8 @@ ${slot.prompt}`.trim(),
         setStatus('请先上传跨境图片专区的产品图。');
         return;
       }
+
+      generatingRef.current = true;
 
       const template = getSelectedCrossBorderTemplate();
       if (!template) {
@@ -1257,10 +1506,17 @@ ${slot.prompt}`.trim(),
       await loadHistory();
     } catch (err: any) {
       setStatus(`跨境指令生成失败：${err?.message || String(err)}`);
+    } finally {
+      generatingRef.current = false;
     }
   }
 
   async function generateCrossBorderImages() {
+    if (generatingRef.current) {
+      setStatus('已有生成任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     let pendingIds: string[] = [];
 
     try {
@@ -1268,6 +1524,8 @@ ${slot.prompt}`.trim(),
         setStatus('登录 token 为空，请退出后重新登录。');
         return;
       }
+
+      generatingRef.current = true;
 
       const prompt = crossBorderPrompt.trim();
       if (!prompt) {
@@ -1280,6 +1538,7 @@ ${slot.prompt}`.trim(),
       const pendingLabels = Array.from({ length: count }, (_, index) => `跨境商品图 ${index + 1}/${count}`);
       const regenParams: RegenParams = {
         module: 'cross_border',
+        provider,
         model: crossBorderImageModel,
         prompt,
         negativePrompt: crossBorderNegativePrompt,
@@ -1297,6 +1556,7 @@ ${slot.prompt}`.trim(),
         body: {
           module: 'cross_border',
           mode: 'cross_border',
+          provider,
           model: crossBorderImageModel,
           prompt,
           negativePrompt: crossBorderNegativePrompt,
@@ -1309,6 +1569,7 @@ ${slot.prompt}`.trim(),
         },
       }));
 
+      attachTaskRegenParams(tasks);
       const r = await runImageTasks(tasks, token);
       setStatus(r.ok ? `跨境商品图完成：成功 ${r.ok}/${r.total} 张，已放入画板` : '本次跨境出图全部失败，请稍后重试。');
       await loadHistory();
@@ -1316,10 +1577,17 @@ ${slot.prompt}`.trim(),
       const message = `跨境图片生成失败：${err?.message || String(err)}`;
       markPendingBoardItemsError(pendingIds, message);
       setStatus(message);
+    } finally {
+      generatingRef.current = false;
     }
   }
 
   async function startCrossBorderDesign() {
+    if (generatingRef.current) {
+      setStatus('已有任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     try {
       // 批量生成耗时较长，先主动获取最新 token，避免中途/旧 token 过期导致 "token is expired"
       const freshToken = (await getFreshToken()) || token;
@@ -1332,6 +1600,8 @@ ${slot.prompt}`.trim(),
         setStatus('请先上传商品主参考图。');
         return;
       }
+
+      generatingRef.current = true;
 
       setCrossBorderDesignRunning(true);
       setCrossBorderRunningMessage('正在生成方案，请稍候...');
@@ -1389,7 +1659,7 @@ ${slot.prompt}`.trim(),
 
       const generated = await mapLimit(
         nextPlans,
-        3,
+        getClientImageConcurrency(),
         async (plan, index) => {
           try {
             // 该方案要模仿的竞品图（一张）。放在图片数组最后一张。
@@ -1471,6 +1741,7 @@ ${slot.prompt}`.trim(),
       setStatus(`开始设计失败：${err?.message || String(err)}`);
     } finally {
       setCrossBorderDesignRunning(false);
+      generatingRef.current = false;
     }
   }
 
@@ -1482,6 +1753,7 @@ ${slot.prompt}`.trim(),
     const pendingLabels = Array.from({ length: count }, (_, index) => `${plan.name} ${index + 1}/${count}`);
     const regenParams: RegenParams = {
       module: 'cross_border',
+      provider,
       model: crossBorderImageModel,
       prompt,
       negativePrompt: crossBorderNegativePrompt,
@@ -1505,12 +1777,21 @@ ${slot.prompt}`.trim(),
     const plan = planSnapshot || crossBorderPlans.find((item) => item.id === planId);
     if (!plan) return;
 
+    // 单方案出图也受全局锁保护（一键全部出图已在 runAllCrossBorderPlans 入口处受 mapLimit 控制并发）。
+    // 仅当外部未传入 overrideToken（即单独点击方案出图）时才检查锁，避免 block mapLimit 内部的并发执行。
+    if (!overrideToken && generatingRef.current) {
+      setStatus('已有生成任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     try {
       const useToken = overrideToken || token;
       if (!useToken) {
         setStatus('登录 token 为空，请退出后重新登录。');
         return;
       }
+
+      if (!overrideToken) generatingRef.current = true;
 
       const { count, prompt, pendingLabels, regenParams } = buildCrossBorderRunParams(plan);
       if (!prompt) {
@@ -1533,6 +1814,7 @@ ${slot.prompt}`.trim(),
         body: {
           module: 'cross_border',
           mode: 'cross_border',
+          provider,
           model: crossBorderImageModel,
           prompt,
           negativePrompt: crossBorderNegativePrompt,
@@ -1551,6 +1833,7 @@ ${slot.prompt}`.trim(),
         },
       }));
 
+      attachTaskRegenParams(tasks);
       const r = await runImageTasks(tasks, useToken);
       if (r.ok) {
         setCrossBorderPlans((items) =>
@@ -1573,6 +1856,8 @@ ${slot.prompt}`.trim(),
         items.map((item) => (item.id === planId ? { ...item, status: 'error', errorText: message } : item))
       );
       setStatus(message);
+    } finally {
+      if (!overrideToken) generatingRef.current = false;
     }
   }
 
@@ -1605,11 +1890,12 @@ ${slot.prompt}`.trim(),
       pendingMap.set(plan.id, ids);
     });
 
-    // ② 全部方案「同时」请求出图（用户要求一次性全部生产，不再一次只跑 3 个）。
-    //    注意：方案很多时会同时打出大量请求，可能被服务商限流（429）；
-    //    fetchWithRetry 已带重试，个别会自动重发，不影响最终全部出图。
-    await Promise.all(
-      targets.map((plan) => runCrossBorderPlan(plan.id, plan, freshToken, pendingMap.get(plan.id)))
+    // ② 用有限并发出图：既能全部响应，又不会瞬时请求过多被打限流。
+    //    后端全局信号量 + 指数退避重试已经能兜底，这里再控制前端扇出进一步降低上游压力。
+    await mapLimit(
+      targets,
+      getClientImageConcurrency(),
+      (plan) => runCrossBorderPlan(plan.id, plan, freshToken, pendingMap.get(plan.id))
     );
 
     setStatus('批量出图完成。');
@@ -1617,6 +1903,11 @@ ${slot.prompt}`.trim(),
 
   // 重新生成：用该图保存的生成参数（regenParams）再出一张，新图追加到画布。
   async function regenerateBoardItem(item: BoardItem) {
+    if (generatingRef.current) {
+      setStatus('已有任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
     const rp = item.regenParams;
     if (!rp) {
       setStatus('这张图没有保存生成参数，无法重新生成（导入的图不支持）。');
@@ -1629,6 +1920,7 @@ ${slot.prompt}`.trim(),
       return;
     }
 
+    generatingRef.current = true;
     const pendingIds = appendPendingBoardItems(1, [`重新生成：${item.title}`], rp.prompt, rp);
     setStatus('正在重新生成...');
 
@@ -1637,21 +1929,11 @@ ${slot.prompt}`.trim(),
         {
           id: pendingIds[0],
           sourcePrompt: rp.prompt,
-          body: {
-            module: rp.module,
-            mode: rp.module,
-            model: rp.model,
-            prompt: rp.prompt,
-            negativePrompt: rp.negativePrompt || '',
-            imageCount: 1,
-            imageRatio: rp.imageRatio || '1:1',
-            imageSize: rp.imageSize || '1024x1024',
-            references: rp.references || [],
-            editGuides: rp.editGuides || [],
-          },
+          body: buildRequestBodyFromRegenParams(rp),
         },
       ];
 
+      attachTaskRegenParams(tasks);
       const r = await runImageTasks(tasks, freshToken, 1);
       setStatus(r.ok ? '重新生成完成。' : '重新生成失败，请稍后再试。');
       await loadHistory();
@@ -1659,6 +1941,71 @@ ${slot.prompt}`.trim(),
       const message = `重新生成失败：${err?.message || String(err)}`;
       markPendingBoardItemsError(pendingIds, message);
       setStatus(message);
+    } finally {
+      generatingRef.current = false;
+    }
+  }
+
+  async function retryFailedBoardItems() {
+    if (generatingRef.current || retryingFailedImages) {
+      setStatus('已有生成任务正在进行中，请等待完成后再操作。');
+      return;
+    }
+
+    const failedItems = boardItems.filter(
+      (item): item is BoardItem & { regenParams: RegenParams } => item.status === 'error' && Boolean(item.regenParams)
+    );
+
+    if (!failedItems.length) {
+      setStatus('当前没有可重试的失败图。');
+      return;
+    }
+
+    const freshToken = (await getFreshToken()) || token;
+    if (!freshToken) {
+      setStatus('登录已过期，请退出后重新登录。');
+      return;
+    }
+
+    const ids = failedItems.map((item) => item.id);
+    generatingRef.current = true;
+    setRetryingFailedImages(true);
+    setStatus(`正在重试 ${ids.length} 张失败图...`);
+    setBoardItems((items) =>
+      items.map((item) =>
+        ids.includes(item.id)
+          ? {
+              ...item,
+              status: 'pending',
+              note: '正在重试失败图...',
+              errorText: '',
+            }
+          : item
+      )
+    );
+
+    try {
+      const tasks = failedItems.map((item) => ({
+        id: item.id,
+        sourcePrompt: item.regenParams.prompt,
+        body: buildRequestBodyFromRegenParams(item.regenParams),
+      }));
+
+      attachTaskRegenParams(tasks);
+      const r = await runImageTasks(tasks, freshToken);
+      setStatus(
+        r.ok
+          ? `失败图重试完成：成功 ${r.ok}/${r.total} 张`
+          : '失败图重试后仍全部失败，请查看卡片上的失败原因。'
+      );
+      await loadHistory();
+    } catch (err: any) {
+      const message = `失败图重试失败：${err?.message || String(err)}`;
+      markPendingBoardItemsError(ids, message);
+      setStatus(message);
+    } finally {
+      setRetryingFailedImages(false);
+      generatingRef.current = false;
     }
   }
 
@@ -1773,11 +2120,12 @@ ${slot.prompt}`.trim(),
   }
 
   async function fetchAsBlob(url: string): Promise<Blob> {
+    // data URL 走浏览器原生 fetch（不走网络，浏览器内部直接解析，最可靠）
     if (url.startsWith('data:')) {
       const res = await fetch(url);
       return await res.blob();
     }
-    // 远程 URL 通过代理转 dataUrl 后转 blob，避免跨域
+    // 远程 URL 通过代理转 dataUrl，再走原生 fetch
     const dataUrl = await convertRemoteImageToDataUrl(url);
     const res = await fetch(dataUrl);
     return await res.blob();
@@ -1805,6 +2153,8 @@ ${slot.prompt}`.trim(),
 
     try {
       setStatus(`正在打包 ${items.length} 张图为 zip...`);
+      // JSZip 按需动态导入，避免阻塞首屏加载
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
 
       for (let i = 0; i < items.length; i++) {
@@ -1849,7 +2199,10 @@ ${slot.prompt}`.trim(),
   async function convertRemoteImageToDataUrl(url: string) {
     const res = await fetch('/api/image-to-base64', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ url }),
     });
 
@@ -1935,7 +2288,10 @@ ${slot.prompt}`.trim(),
     setStatus('已切换到局部修改，但远程图片未能转成可编辑图片。');
   }
 
-  const currentModels = tab === 'reverse' ? visionModels : imageModels;
+  // 当前选中供应商的可用模型；图生图/批量/局部/跨境都用它，识图(reverse)仍用视觉模型。
+  const activeProviderOption = providers.find((p) => p.id === provider) || providers[0];
+  const activeImageModels = (activeProviderOption?.models?.length ? activeProviderOption.models : imageModels);
+  const currentModels = tab === 'reverse' ? visionModels : activeImageModels;
   const selectedCrossBorderTemplate = getSelectedCrossBorderTemplate();
 
   // 把 keySource 翻译成员工能看懂的中文来源说明
@@ -1972,7 +2328,7 @@ ${slot.prompt}`.trim(),
             minWidth: 0,
           }}
         >
-          <aside style={railStyles.wrap}>
+          <aside className="sanhe-mode-rail" style={railStyles.wrap}>
             <ModeButton active={tab === 'image'} emoji="🎨" title="图生图" sub="IMG" onClick={() => handleTabChange('image')} />
             <ModeButton active={tab === 'batch'} emoji="⚡" title="批量定向" sub="BATCH" onClick={() => handleTabChange('batch')} />
             <ModeButton active={tab === 'edit'} emoji="✂️" title="局部修改" sub="EDIT" onClick={() => handleTabChange('edit')} />
@@ -2014,6 +2370,43 @@ ${slot.prompt}`.trim(),
 
             {tab !== 'history' ? (
               <>
+                {/* 出图接口选择：openai(官方/中转) 与 gemini 自由切换；仅当 .env 配齐 gemini 时才出现两项 */}
+                {providers.length > 1 && tab !== 'reverse' ? (
+                  <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--panel-glass)', border: '1px solid var(--line)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-hi)', marginBottom: 8 }}>出图接口（可自由切换）</div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {providers.map((p) => {
+                        const activeSel = p.id === provider;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              const pid = (p.id === 'gemini' ? 'gemini' : 'openai') as 'openai' | 'gemini';
+                              setProvider(pid);
+                              const def = p.defaultModel || p.models[0];
+                              if (def) { setModel(def); setCrossBorderImageModel(def); }
+                            }}
+                            style={{
+                              padding: '6px 12px', borderRadius: 999, cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                              border: activeSel ? '1px solid var(--line-hot)' : '1px solid var(--line)',
+                              background: activeSel ? 'var(--accent-soft)' : 'color-mix(in srgb, var(--bg-1) 72%, var(--clear))',
+                              color: activeSel ? 'var(--accent-hi)' : 'var(--text-mid)',
+                              boxShadow: activeSel ? '0 0 22px var(--accent-glow)' : 'none',
+                              transition: 'border-color var(--motion-base), box-shadow var(--motion-base), transform var(--motion-fast)',
+                            }}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-lo)' }}>
+                      当前：<strong style={{ color: 'var(--accent-hi)' }}>{activeProviderOption?.label || 'OpenAI / 中转'}</strong>
+                    </div>
+                  </div>
+                ) : null}
+
                 {/* 顶部「模型选择」对跨境专区无意义（跨境用下方的识图模型+出图模型），故在跨境 Tab 下隐藏 */}
                 {tab !== 'crossBorder' ? (
                 <div style={panelStyles.modelBox}>
@@ -2042,15 +2435,15 @@ ${slot.prompt}`.trim(),
                       marginTop: 10,
                       padding: '8px 10px',
                       borderRadius: 10,
-                      background: 'rgba(37,99,235,0.10)',
-                      border: '1px solid rgba(96,165,250,0.18)',
-                      color: '#bfdbfe',
+                      background: 'var(--panel-glass)',
+                      border: '1px solid var(--line)',
+                      color: 'var(--text-mid)',
                       fontSize: 12,
                       lineHeight: 1.6,
                     }}
                   >
-                    当前对接：<strong style={{ color: '#fed7aa' }}>{tab === 'reverse' ? modelInfo.defaultVisionModel : modelInfo.defaultImageModel}</strong>
-                    {' ｜ '}来源：<strong style={{ color: '#fed7aa' }}>{keySourceLabel}</strong>
+                    当前对接：<strong style={{ color: 'var(--accent-hi)' }}>{model}</strong>
+                    {' ｜ '}来源：<strong style={{ color: 'var(--accent-hi)' }}>{keySourceLabel}</strong>
                   </div>
                 </div>
                 ) : null}
@@ -2062,10 +2455,9 @@ ${slot.prompt}`.trim(),
                       <>
                         <div style={{ height: 14 }} />
                         <label className="label">主提示词 / 全局要求</label>
-                        <textarea
-                          className="textarea"
+                        <DebouncedTextarea
                           value={globalPrompt}
-                          onChange={(e) => setGlobalPrompt(e.target.value)}
+                          onChange={setGlobalPrompt}
                           placeholder="这里写所有图片通用要求"
                         />
                       </>
@@ -2074,10 +2466,9 @@ ${slot.prompt}`.trim(),
                     <div style={{ height: 14 }} />
 
                     <label className="label">禁止出现 / 负向提示词（强烈建议填写，避免跑偏）</label>
-                    <textarea
-                      className="textarea"
+                    <DebouncedTextarea
                       value={negativePrompt}
-                      onChange={(e) => setNegativePrompt(e.target.value)}
+                      onChange={setNegativePrompt}
                       placeholder="例如：禁止出现人脸、模特、品牌 Logo、文字水印、动漫风、卡通风、与产品无关的物体"
                       style={{ minHeight: 80 }}
                     />
@@ -2104,6 +2495,7 @@ ${slot.prompt}`.trim(),
                 commonRefs={commonRefs}
                 setCommonRefs={setCommonRefs}
                 removeCommonRef={removeCommonRef}
+                clearCommonRefs={clearCommonRefs}
                 imageCount={imageCount}
                 setImageCount={setImageCount}
                 imageRatio={imageRatio}
@@ -2133,9 +2525,11 @@ ${slot.prompt}`.trim(),
                 editTargetImages={editTargetImages}
                 setEditTargetImages={setEditTargetImages}
                 removeEditTarget={removeEditTarget}
+                clearEditTargets={clearEditTargets}
                 editGuideImages={editGuideImages}
                 setEditGuideImages={setEditGuideImages}
                 removeEditGuide={removeEditGuide}
+                clearEditGuides={clearEditGuides}
                 editPrompt={editPrompt}
                 setEditPrompt={setEditPrompt}
                 imageCount={imageCount}
@@ -2172,12 +2566,15 @@ ${slot.prompt}`.trim(),
                 crossBorderMainRefs={crossBorderMainRefs}
                 setCrossBorderMainRefs={setCrossBorderMainRefs}
                 removeCrossBorderMainRef={removeCrossBorderMainRef}
+                clearCrossBorderMainRefs={clearCrossBorderMainRefs}
                 crossBorderAssistRefs={crossBorderAssistRefs}
                 setCrossBorderAssistRefs={setCrossBorderAssistRefs}
                 removeCrossBorderAssistRef={removeCrossBorderAssistRef}
+                clearCrossBorderAssistRefs={clearCrossBorderAssistRefs}
                 crossBorderMockRefs={crossBorderMockRefs}
                 setCrossBorderMockRefs={setCrossBorderMockRefs}
                 removeCrossBorderMockRef={removeCrossBorderMockRef}
+                clearCrossBorderMockRefs={clearCrossBorderMockRefs}
                 crossBorderProductInfo={crossBorderProductInfo}
                 setCrossBorderProductInfo={setCrossBorderProductInfo}
                 crossBorderExtra={crossBorderExtra}
@@ -2187,13 +2584,11 @@ ${slot.prompt}`.trim(),
                 crossBorderPromptModel={crossBorderPromptModel}
                 setCrossBorderPromptModel={setCrossBorderPromptModel}
                 visionModels={visionModels}
-                imageModels={imageModels}
+                imageModels={activeImageModels}
                 crossBorderImageModel={crossBorderImageModel}
                 setCrossBorderImageModel={setCrossBorderImageModel}
                 onRefreshModels={loadModels}
                 visionKeySourceLabel={keySourceLabel}
-                defaultVisionModel={modelInfo.defaultVisionModel}
-                defaultImageModel={modelInfo.defaultImageModel}
                 crossBorderImageRatio={crossBorderImageRatio}
                 setCrossBorderImageRatio={setCrossBorderImageRatio}
                 crossBorderImageSize={crossBorderImageSize}
@@ -2224,9 +2619,12 @@ ${slot.prompt}`.trim(),
             onClear={clearBoard}
             count={boardItems.length}
             selectedCount={selectedBoardIds.size}
+            failedRetryableCount={failedRetryableCount}
+            retryingFailedImages={retryingFailedImages}
             onSelectAll={selectAllBoardImages}
             onClearSelection={clearBoardSelection}
             onBatchDownload={batchDownloadSelected}
+            onRetryFailed={retryFailedBoardItems}
           />
 
           <input ref={importInputRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={importImagesToBoard} />
@@ -2247,26 +2645,27 @@ ${slot.prompt}`.trim(),
                 </div>
               ) : null}
 
-              {boardItems.map((item) => (
+              {boardItems.map((item, index) => (
                 <div
                   key={item.id}
-                  className="sanhe-board-card"
+                  className="sanhe-board-card sanhe-image-reveal"
                   style={{
                     ...canvasStyles.card,
                     left: item.x,
                     top: item.y,
                     width: item.width,
                     cursor: dragging?.id === item.id ? 'grabbing' : 'grab',
+                    animationDelay: `${Math.min(index, 12) * 60}ms`,
                     border:
                       item.status === 'error'
-                        ? '1px solid rgba(239,68,68,0.45)'
+                        ? '1px solid color-mix(in srgb, var(--status-danger) 54%, var(--line))'
                         : item.status === 'pending'
-                        ? '1px solid rgba(249,115,22,0.45)'
+                        ? '1px solid var(--line-hot)'
                         : selectedBoardIds.has(item.id)
-                        ? '1px solid rgba(251,146,60,0.85)'
-                        : '1px solid rgba(255,255,255,0.18)',
+                        ? '1px solid var(--accent)'
+                        : '1px solid var(--line-strong)',
                     boxShadow: selectedBoardIds.has(item.id)
-                      ? '0 0 0 2px rgba(251,146,60,0.30), 0 12px 40px rgba(0,0,0,0.45)'
+                      ? '0 0 0 2px var(--accent-soft), 0 12px 40px var(--shade-2)'
                       : undefined,
                   }}
                   onMouseDown={(event) => startDrag(event, item)}
@@ -2282,7 +2681,7 @@ ${slot.prompt}`.trim(),
                           onClick={(e) => e.stopPropagation()}
                           style={{
                             flexShrink: 0,
-                            accentColor: '#fb923c',
+                            accentColor: 'var(--accent)',
                             cursor: 'pointer',
                           }}
                           title="选中用于批量下载"
@@ -2366,9 +2765,9 @@ ${slot.prompt}`.trim(),
                               maxWidth: '100%',
                               padding: '2px 8px',
                               borderRadius: 999,
-                              background: 'rgba(37,99,235,0.18)',
-                              border: '1px solid rgba(96,165,250,0.35)',
-                              color: '#bfdbfe',
+                              background: 'var(--accent-soft)',
+                              border: '1px solid var(--line-hot)',
+                              color: 'var(--accent-hi)',
                               fontSize: 11,
                               fontWeight: 700,
                               whiteSpace: 'nowrap',
@@ -2492,6 +2891,7 @@ ${slot.prompt}`.trim(),
       {annotation ? (
         <AnnotationModal
           annotation={annotation}
+          token={token}
           onClose={() => setAnnotation(null)}
           onChange={setAnnotation}
           onSaved={(dataUrl) => {

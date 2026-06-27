@@ -13,6 +13,8 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   zoom,
   count,
   selectedCount,
+  failedRetryableCount,
+  retryingFailedImages,
   onZoomIn,
   onZoomOut,
   onReset,
@@ -22,11 +24,14 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   onSelectAll,
   onClearSelection,
   onBatchDownload,
+  onRetryFailed,
 }: {
   status: string;
   zoom: number;
   count: number;
   selectedCount: number;
+  failedRetryableCount: number;
+  retryingFailedImages: boolean;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
@@ -36,6 +41,7 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   onSelectAll: () => void;
   onClearSelection: () => void;
   onBatchDownload: () => void;
+  onRetryFailed: () => void;
 }) {
   return (
     <div style={canvasStyles.toolbar}>
@@ -57,6 +63,13 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
         </button>
         <button className="btn small" onClick={onBatchDownload} disabled={selectedCount === 0}>
           <Package size={14}/> 批量下载 ({selectedCount})
+        </button>
+        <button
+          className="btn secondary small"
+          onClick={onRetryFailed}
+          disabled={failedRetryableCount === 0 || retryingFailedImages}
+        >
+          <RotateCcw size={14}/> {retryingFailedImages ? '重试中…' : `重试失败图 (${failedRetryableCount})`}
         </button>
         <span style={{ width: 1, height: 22, background: 'rgba(255,255,255,0.10)', margin: '0 4px' }} />
         <button className="btn ghost tiny" onClick={onZoomIn}>

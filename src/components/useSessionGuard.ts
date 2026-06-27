@@ -41,19 +41,20 @@ export function useSessionGuard() {
 
         setToken(accessToken);
 
-        // 3. 直接从 Supabase profiles 表读取当前用户资料
-        const { data: profileData, error: profileError } = await supabase
-          .from('profiles')
-          .select('id,email,full_name,role,status,created_at,updated_at')
-          .eq('id', user.id)
-          .maybeSingle();
+        // 3. 从本地鉴权 API 读取当前用户资料
+        const meRes = await fetch('/api/auth/me', {
+          headers: { authorization: `Bearer ${accessToken}` },
+        });
+        const meJson = await meRes.json().catch(() => ({}));
 
-        if (profileError) {
-          throw new Error(`读取 profiles 失败：${profileError.message}`);
+        if (!meRes.ok) {
+          throw new Error(meJson.error || '读取当前账号资料失败。');
         }
 
+        const profileData = meJson.profile;
+
         if (!profileData) {
-          throw new Error(`profiles 表里没有当前登录账号：${user.email}`);
+          throw new Error(`profiles 表里没有当前登录账号：${user.username}`);
         }
 
         if (profileData.status !== 'active') {
@@ -74,9 +75,6 @@ export function useSessionGuard() {
 
     load();
 
-    // Supabase 客户端默认开启 autoRefreshToken，会在后台自动刷新 token。
-    // 监听 token 刷新事件，把最新的 access_token 同步到 state，
-    // 避免长时间停留后还用过期的旧 token 调用 API（修复批量生成时 "token is expired"）。
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {

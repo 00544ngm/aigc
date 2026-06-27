@@ -1,26 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
-function getEnv(name: string) {
-  return process.env[name] || '';
-}
-
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('缺少 Supabase 环境变量：NEXT_PUBLIC_SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY');
-  }
-
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
+  return getSupabaseAdmin();
 }
 
 function getBearerToken(req: NextRequest) {
@@ -43,7 +27,7 @@ async function requireAdmin(req: NextRequest) {
 
   const { data: profile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('id,email,role,status')
+    .select('id,username,role,status')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -84,7 +68,7 @@ export async function GET(req: NextRequest) {
       .select('*')
       .order('created_at', { ascending: true });
 
-    if (error) throw new Error(`读取 api_groups 失败：${error.message}。请先运行 supabase/api_groups.sql`);
+    if (error) throw new Error(`读取 api_groups 失败：${error.message}。请先确认已运行本地 PostgreSQL 建表脚本。`);
 
     return NextResponse.json({ ok: true, groups: data || [] });
   } catch (err: any) {

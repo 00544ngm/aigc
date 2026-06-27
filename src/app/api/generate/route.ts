@@ -1,12 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { cleanupOldUsageLogs, compactErrorList } from '@/lib/usageLogs';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createServerClient } from '@/lib/serverClient';
+import { cleanupOldUsageLogs } from '@/lib/usageLogs';
+import { normalizeImageResults, summarizeImageResponseError } from '@/lib/imageResponses';
+import { getEditImageFieldName, resolveImageModelForProvider } from '@/lib/imageApiPayload';
+import { deriveRequestedImageSize } from '@/lib/imageSize';
+import {
+  buildOpenAiProvider,
+  getGeminiProviderFromEnv,
+  pickModelForProvider,
+  resolveActiveProvider,
+  type ImageProvider,
+} from '@/lib/imageProviders';
+import {
+  buildGeminiGenerateContentBody,
+  geminiAuthHeaders,
+  geminiGenerateContentUrl,
+  parseGeminiImages,
+  summarizeGeminiError,
+} from '@/lib/geminiImage';
+import { buildUsageLogPrompt, type UsagePromptEntry } from '@/lib/usageLogDetails';
 
 export const dynamic = 'force-dynamic';
 
 type Profile = {
   id: string;
-  email: string | null;
+  username: string | null;
   full_name: string | null;
   role: string;
   status: string;
@@ -53,6 +74,108 @@ function envInt(name: string, def: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v));
 }
 
+type StoredImage = { src: string; label: string };
+type GeneratedImageResult = {
+  url: string;
+  label: string;
+  revised_prompt?: string;
+  failed?: boolean;
+  error?: string;
+};
+
+function cleanFailureMessage(value: unknown) {
+  const text = String(value || '').trim();
+  return text ? text.slice(0, 1000) : '';
+}
+
+function uniqueFailureMessages(values: unknown[]) {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const message = cleanFailureMessage(value);
+    if (!message || seen.has(message)) continue;
+    seen.add(message);
+    result.push(message);
+  }
+  return result;
+}
+
+function getGeneratedImagesDir() {
+  const configured = getEnv('GENERATED_IMAGES_DIR') || './generated-images';
+  return path.isAbsolute(configured) ? configured : path.resolve(/* turbopackIgnore: true */ process.cwd(), configured);
+}
+
+function mimeToExt(mime: string) {
+  if (mime.includes('png')) return 'png';
+  if (mime.includes('webp')) return 'webp';
+  if (mime.includes('gif')) return 'gif';
+  return 'jpg';
+}
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseDataImage(value: string) {
+  const match = value.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  return { mime: match[1], buffer: Buffer.from(match[2], 'base64') };
+}
+
+async function cleanupOldGeneratedImageDirs() {
+  const root = getGeneratedImagesDir();
+  const retentionDays = envInt('GENERATED_IMAGES_RETENTION_DAYS', 7, 1, 365);
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  try {
+    const entries = await readdir(root, { withFileTypes: true });
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name))
+        .filter((entry) => new Date(`${entry.name}T00:00:00`).getTime() < cutoff)
+        .map((entry) => rm(path.join(root, entry.name), { recursive: true, force: true }))
+    );
+  } catch {}
+}
+
+async function persistGeneratedImages(
+  images: Array<{ url: string; label: string; revised_prompt?: string }>
+): Promise<StoredImage[]> {
+  const today = localDateKey();
+  const root = getGeneratedImagesDir();
+  const dayDir = path.join(root, today);
+  const stored: StoredImage[] = [];
+
+  await cleanupOldGeneratedImageDirs();
+
+  for (const image of images) {
+    if (!image.url) continue;
+    const label = image.label || '生成图';
+    if (/^https?:\/\//i.test(image.url)) {
+      stored.push({ src: image.url, label });
+      continue;
+    }
+
+    const parsed = parseDataImage(image.url);
+    if (!parsed) continue;
+
+    try {
+      await mkdir(dayDir, { recursive: true });
+      const filename = `${randomUUID()}.${mimeToExt(parsed.mime)}`;
+      const absolutePath = path.join(dayDir, filename);
+      await writeFile(absolutePath, parsed.buffer);
+      const relative = `${today}/${filename}`;
+      stored.push({ src: `/api/admin/generated-image?file=${encodeURIComponent(relative)}`, label });
+    } catch (error) {
+      console.warn('[generate] 保存生成图片失败：', error);
+    }
+  }
+
+  return stored;
+}
+
 // 单个 /api/generate 请求内部，最多同时铺开多少个出图任务（仅控制本次请求的扇出）。
 // 真正打到上游的并发由下面的「全局闸门」统一限制，这里给个合理值即可。
 const GEN_CONCURRENCY = envInt('GEN_CONCURRENCY', 3, 1, 16);
@@ -68,32 +191,67 @@ const UPSTREAM_MAX_RETRIES = envInt('UPSTREAM_MAX_RETRIES', 5, 0, 10);
 // 单个上游请求的超时时间（毫秒）。出图较慢，默认 180s。
 const UPSTREAM_TIMEOUT_MS = envInt('UPSTREAM_TIMEOUT_MS', 180000, 30000, 600000);
 
+// 【关键·防 502】单个 /api/generate 请求的「总时间预算」。必须 < 反向代理(nginx/Cloudflare/IIS)
+// 的读超时（常见 60s），这样请求一定会在网关掐断之前自己先体面返回 JSON，而不是被网关变成裸 502。
+// 默认 55s。若你把 nginx proxy_read_timeout 调大到比如 300s，这里也可同步调大。
+const REQUEST_BUDGET_MS = envInt('REQUEST_BUDGET_MS', 55000, 15000, 300000);
+
 // ---- 进程级信号量（用 globalThis 防止 Next.js 热更新时被重复实例化）----
+// 【带排队超时的有界信号量】抢不到名额时排队等待；若等到 deadline 仍没轮到，立刻失败返回，
+// 绝不让请求在队列里无限期挂着 —— 长时间排队正是请求拖过网关超时、最终变成 502 的元凶之一。
+type SemWaiter = { done: boolean; timer: ReturnType<typeof setTimeout> | null; resolve: (got: boolean) => void };
 class Semaphore {
   private max: number;
   private active = 0;
-  private queue: Array<() => void> = [];
+  private queue: SemWaiter[] = [];
   constructor(max: number) {
     this.max = Math.max(1, max);
   }
-  private acquire(): Promise<void> {
+  // 抢名额：抢到返回 true；传了 deadlineMs 且等到该时刻仍没轮到，则返回 false（不占名额）。
+  private acquire(deadlineMs?: number): Promise<boolean> {
     if (this.active < this.max) {
       this.active++;
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
-    return new Promise<void>((resolve) => this.queue.push(resolve));
+    return new Promise<boolean>((resolve) => {
+      const entry: SemWaiter = { done: false, timer: null, resolve: () => {} };
+      // 被 release 唤醒：占用名额并返回 true（active 在这里 +1，与 release 的 -1 抵消，相当于名额转交）。
+      entry.resolve = () => {
+        if (entry.done) return;
+        entry.done = true;
+        if (entry.timer) clearTimeout(entry.timer);
+        this.active++;
+        resolve(true);
+      };
+      if (deadlineMs && deadlineMs > 0) {
+        const wait = Math.max(0, deadlineMs - Date.now());
+        entry.timer = setTimeout(() => {
+          if (entry.done) return;
+          entry.done = true;
+          const i = this.queue.indexOf(entry);
+          if (i >= 0) this.queue.splice(i, 1);
+          resolve(false); // 排队超时：不占名额，让调用方快速失败
+        }, wait);
+      }
+      this.queue.push(entry);
+    });
   }
   private release() {
-    const next = this.queue.shift();
-    if (next) {
-      // 直接把名额转交给排队者，active 维持不变
-      next();
-    } else {
-      this.active = Math.max(0, this.active - 1);
+    this.active = Math.max(0, this.active - 1);
+    // 把名额交给下一个仍在等待（未超时）的排队者。
+    while (this.queue.length) {
+      const next = this.queue.shift()!;
+      if (!next.done) {
+        next.resolve(true);
+        return;
+      }
     }
   }
-  async run<T>(fn: () => Promise<T>): Promise<T> {
-    await this.acquire();
+  async run<T>(fn: () => Promise<T>, deadlineMs?: number): Promise<T> {
+    const got = await this.acquire(deadlineMs);
+    if (!got) {
+      throw new Error('系统繁忙：排队等待已超时，请稍后重试（当前出图并发已满）。');
+    }
     try {
       return await fn();
     } finally {
@@ -120,14 +278,7 @@ function computeBackoff(attempt: number, retryAfter: string | null): number {
 }
 
 function createAdminClient() {
-  const supabaseUrl = getEnv('NEXT_PUBLIC_SUPABASE_URL');
-  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('缺少 Supabase 环境变量，请检查 NEXT_PUBLIC_SUPABASE_URL 和 SUPABASE_SERVICE_ROLE_KEY');
-  }
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return createServerClient();
 }
 
 // 容错读员工 Key 字段（未跑 SQL 迁移时返回空对象）
@@ -163,12 +314,12 @@ async function getCurrentUser(req: NextRequest) {
   // 第一步：只读基础字段（绝对存在的列）
   const { data: baseProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('id,email,full_name,role,status,api_group_id')
+    .select('id,username,full_name,role,status,api_group_id')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) throw new Error(`读取账号资料失败：${profileError.message}`);
-  if (!baseProfile) throw new Error(`员工档案不存在：${user.email}`);
+  if (!baseProfile) throw new Error(`员工档案不存在：${user.username}`);
   if (baseProfile.status !== 'active') throw new Error('账号已被禁用，请联系管理员');
 
   // 第二步：容错读员工独立 Key（未跑迁移时为空）
@@ -199,7 +350,7 @@ async function getApiConfig(
       models: userModels || userDefaultModel || '',
       size: '1024x1024',
       groupId: null,
-      groupName: `员工 ${profile.email || ''} 个人 Key`,
+      groupName: `员工 ${profile.username || ''} 个人 Key`,
       source: 'user',
     };
   }
@@ -280,19 +431,31 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
   }
 }
 
+// 【带总预算 deadline 的重试】每次尝试的超时被压在「剩余预算」之内；任何一次退避后若会越过
+// deadline，就立刻停手。这样整个请求绝不会拖过网关超时 —— 把「自残式长重试」从根上掐掉。
 async function fetchWithRetry(
   url: string,
   options: RequestInit,
-  timeoutMs = UPSTREAM_TIMEOUT_MS,
+  deadline: number,
   maxRetries = UPSTREAM_MAX_RETRIES
 ) {
   let lastError: any = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw lastError || new Error('处理超时：已接近网关超时上限，已停止重试，请稍后再试。');
+    }
+    // 单次尝试超时 = min(单请求上限, 剩余预算)，并保底 3s 避免无意义的瞬时失败。
+    const attemptTimeout = Math.max(3000, Math.min(UPSTREAM_TIMEOUT_MS, remaining));
     try {
-      const res = await fetchWithTimeout(url, options, timeoutMs);
+      const res = await fetchWithTimeout(url, options, attemptTimeout);
       // 网关/上游瞬时故障（502/503/504/429 等）：退避后重试，带随机抖动避免惊群。
       if (RETRYABLE_STATUS.has(res.status) && attempt < maxRetries) {
         const wait = computeBackoff(attempt, res.headers.get('retry-after'));
+        // 退避会越过预算：不再等，直接把这次响应交给上层按状态码报错。
+        if (Date.now() + wait >= deadline) {
+          return { res, attempts: attempt + 1 };
+        }
         await sleep(wait);
         continue;
       }
@@ -301,7 +464,9 @@ async function fetchWithRetry(
       // 超时 / 网络中断也属于可重试范畴。
       lastError = err;
       if (attempt < maxRetries) {
-        await sleep(computeBackoff(attempt, null));
+        const wait = computeBackoff(attempt, null);
+        if (Date.now() + wait >= deadline) break;
+        await sleep(wait);
         continue;
       }
     }
@@ -447,8 +612,17 @@ function extractImagesFromChat(apiJson: any) {
   return images.filter((x) => x.url && !seen.has(x.url) && (seen.add(x.url), true));
 }
 
+function normalizeUpstreamImages(apiJson: any) {
+  return normalizeImageResults(apiJson);
+}
+
+function describeMissingImage(apiJson: any, scope = '') {
+  const detail = summarizeImageResponseError(apiJson) || JSON.stringify(apiJson).slice(0, 300);
+  return `接口已返回，但没有识别到图片${scope ? `（${scope}）` : ''}：${detail}`;
+}
+
 // 聊天式出图：把提示词 + 参考图作为多模态输入发给 /chat/completions，再从回复里取图。
-async function callChatImageApi(params: { prompt: string; model: string; references: string[]; config: ApiConfig }) {
+async function callChatImageApi(params: { prompt: string; model: string; references: string[]; config: ApiConfig; deadline: number }) {
   const { baseUrl, apiKey } = params.config;
   if (!baseUrl || !apiKey) throw new Error('当前账号未配置图片 API Key。请联系管理员到「账号管理」为该账号分配 API Key。');
 
@@ -459,7 +633,7 @@ async function callChatImageApi(params: { prompt: string; model: string; referen
     });
 
     const payload: any = {
-      model: params.model,
+      model: resolveImageModelForProvider(params.model, baseUrl),
       messages: [{ role: 'user', content }],
       // 提示支持图片输出的聊天模型「我要图」；若某网关不认此字段可在此删除。
       modalities: ['text', 'image'],
@@ -470,7 +644,7 @@ async function callChatImageApi(params: { prompt: string; model: string; referen
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
-    });
+    }, params.deadline);
 
     const rawText = await res.text();
     let json: any = {};
@@ -480,16 +654,16 @@ async function callChatImageApi(params: { prompt: string; model: string; referen
       throw new Error(json?.error?.message || json?.message || json?.error || json?.raw || `图片接口失败 HTTP ${res.status}（已重试 ${attempts} 次）`);
     }
 
-    const images = extractImagesFromChat(json);
-    if (!images.length) throw new Error(`接口已返回但没识别到图片（聊天端点）：${JSON.stringify(json).slice(0, 300)}`);
+    const images = normalizeUpstreamImages(json);
+    if (!images.length) throw new Error(describeMissingImage(json, '聊天端点'));
     return { images, attempts };
-  });
+  }, params.deadline);
 }
 
-async function callImageGenerationApi(params: { prompt: string; model: string; imageCount: number; config: ApiConfig }) {
+async function callImageGenerationApi(params: { prompt: string; model: string; imageCount: number; config: ApiConfig; deadline: number }) {
   // gemini 等聊天式图片模型：改走 /chat/completions
   if (isChatImageModel(params.model)) {
-    return callChatImageApi({ prompt: params.prompt, model: params.model, references: [], config: params.config });
+    return callChatImageApi({ prompt: params.prompt, model: params.model, references: [], config: params.config, deadline: params.deadline });
   }
   const { baseUrl, apiKey } = params.config;
   const imageSize = params.config.size || '1024x1024';
@@ -498,13 +672,18 @@ async function callImageGenerationApi(params: { prompt: string; model: string; i
   // 先抢全局并发名额，再发起请求 —— 进程内同时在飞的上游请求被严格限制，从根上避免 502。
   return upstreamLimiter.run(async () => {
     const url = joinUrl(baseUrl, '/images/generations');
-    const payload = { model: params.model, prompt: params.prompt, n: params.imageCount, size: imageSize };
+    const payload = {
+      model: resolveImageModelForProvider(params.model, baseUrl),
+      prompt: params.prompt,
+      n: params.imageCount,
+      size: imageSize,
+    };
 
     const { res, attempts } = await fetchWithRetry(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
-    });
+    }, params.deadline);
 
     const rawText = await res.text();
     let json: any = {};
@@ -514,16 +693,16 @@ async function callImageGenerationApi(params: { prompt: string; model: string; i
       throw new Error(json?.error?.message || json?.message || json?.error || json?.raw || `图片接口失败 HTTP ${res.status}（已重试 ${attempts} 次）`);
     }
 
-    const images = normalizeImages(json);
-    if (!images.length) throw new Error(`接口已返回但没识别到图片：${JSON.stringify(json).slice(0, 300)}`);
+    const images = normalizeUpstreamImages(json);
+    if (!images.length) throw new Error(describeMissingImage(json));
     return { images, attempts };
-  });
+  }, params.deadline);
 }
 
-async function callImageEditApi(params: { prompt: string; model: string; references: string[]; config: ApiConfig }) {
+async function callImageEditApi(params: { prompt: string; model: string; references: string[]; config: ApiConfig; deadline: number }) {
   // gemini 等聊天式图片模型：改走 /chat/completions，把参考图作为多模态输入
   if (isChatImageModel(params.model)) {
-    return callChatImageApi({ prompt: params.prompt, model: params.model, references: params.references, config: params.config });
+    return callChatImageApi({ prompt: params.prompt, model: params.model, references: params.references, config: params.config, deadline: params.deadline });
   }
   const { baseUrl, apiKey } = params.config;
   const imageSize = params.config.size || '1024x1024';
@@ -533,13 +712,14 @@ async function callImageEditApi(params: { prompt: string; model: string; referen
   // 这样同一时刻只有 N 张图在解码大体积 base64，既限并发又避免内存峰值。
   return upstreamLimiter.run(async () => {
     const formData = new FormData();
-    formData.append('model', params.model);
+    formData.append('model', resolveImageModelForProvider(params.model, baseUrl));
     formData.append('prompt', params.prompt);
     formData.append('size', imageSize);
     formData.append('n', '1');
 
+    const imageFieldName = getEditImageFieldName(params.references.length);
     params.references.forEach((ref, idx) => {
-      if (ref) formData.append('image', dataUrlToFile(ref, `reference_${idx + 1}.png`));
+      if (ref) formData.append(imageFieldName, dataUrlToFile(ref, `reference_${idx + 1}.png`));
     });
 
     const url = joinUrl(baseUrl, '/images/edits');
@@ -547,7 +727,7 @@ async function callImageEditApi(params: { prompt: string; model: string; referen
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: formData,
-    });
+    }, params.deadline);
 
     const rawText = await res.text();
     let json: any = {};
@@ -557,10 +737,111 @@ async function callImageEditApi(params: { prompt: string; model: string; referen
       throw new Error(json?.error?.message || json?.message || json?.error || json?.raw || `图生图接口失败 HTTP ${res.status}（已重试 ${attempts} 次）`);
     }
 
-    const images = normalizeImages(json);
-    if (!images.length) throw new Error(`接口已返回但没识别到图片：${JSON.stringify(json).slice(0, 300)}`);
+    const images = normalizeUpstreamImages(json);
+    if (!images.length) throw new Error(describeMissingImage(json));
     return { images, attempts };
-  });
+  }, params.deadline);
+}
+
+// ===================================================================
+// 【Google Gemini 原生出图】走 generativelanguage.googleapis.com 的 :generateContent。
+// 与 OpenAI 系完全不同：这是多模态对话请求，图片以 base64 内联在返回里。
+// 文生图 / 图生图 / 局部修改都走这一个函数（参考图作为多模态输入一并传入）。
+// ===================================================================
+async function callGeminiNativeImageApi(params: { prompt: string; model: string; references: string[]; config: ApiConfig; deadline: number }) {
+  const { baseUrl, apiKey } = params.config;
+  if (!baseUrl || !apiKey) throw new Error('Gemini 接口未配置：请在 .env.local 填写 GEMINI_API_BASE_URL 与 GEMINI_API_KEY。');
+
+  return upstreamLimiter.run(async () => {
+    const url = geminiGenerateContentUrl(baseUrl, params.model);
+    const body = buildGeminiGenerateContentBody(params.prompt, params.references || []);
+
+    const { res, attempts } = await fetchWithRetry(url, {
+      method: 'POST',
+      headers: geminiAuthHeaders(apiKey),
+      body: JSON.stringify(body),
+    }, params.deadline);
+
+    const rawText = await res.text();
+    let json: any = {};
+    try { json = rawText ? JSON.parse(rawText) : {}; } catch { json = { raw: rawText }; }
+
+    if (!res.ok) {
+      throw new Error(`${summarizeGeminiError(json, res.status)}（已重试 ${attempts} 次）`);
+    }
+
+    const images = parseGeminiImages(json);
+    if (!images.length) throw new Error(summarizeGeminiError(json, res.status));
+    return { images, attempts };
+  }, params.deadline);
+}
+
+// ===================================================================
+// 【供应商统一出图入口】按当前选定的供应商(openai / gemini)选择正确的调用方式，
+// 并支持「主供应商失败 → 自动切到另一家」(由 IMAGE_PROVIDER_FALLBACK 开关控制)。
+// ===================================================================
+type ImageCallKind = 'gen' | 'edit';
+
+function providerToApiConfig(provider: ImageProvider, size: string): ApiConfig {
+  return {
+    baseUrl: provider.baseUrl,
+    apiKey: provider.apiKey,
+    defaultModel: provider.defaultModel,
+    models: provider.models.join(','),
+    size,
+    groupId: null,
+    groupName: provider.label,
+    source: 'group',
+  };
+}
+
+async function callOneProvider(kind: ImageCallKind, provider: ImageProvider, params: {
+  prompt: string; requestedModel: string; references: string[]; imageCount: number; size: string; deadline: number;
+}) {
+  const model = pickModelForProvider(provider, params.requestedModel);
+  const config = providerToApiConfig(provider, params.size);
+
+  if (provider.style === 'gemini') {
+    // Gemini 原生：出图与局部修改都走 generateContent，参考图作为多模态输入。
+    return callGeminiNativeImageApi({ prompt: params.prompt, model, references: params.references, config, deadline: params.deadline });
+  }
+
+  // OpenAI 兼容：有参考图走 /images/edits（或聊天端点），纯文生图走 /images/generations。
+  if (kind === 'edit' || params.references.length) {
+    return callImageEditApi({ prompt: params.prompt, model, references: params.references, config, deadline: params.deadline });
+  }
+  return callImageGenerationApi({ prompt: params.prompt, model, imageCount: params.imageCount, config, deadline: params.deadline });
+}
+
+// 主供应商出图；失败且配置了备用供应商时，自动切换重试一次（备用图片标注 [备用:xxx]）。
+async function callImageWithProviders(params: {
+  kind: ImageCallKind;
+  prompt: string;
+  requestedModel: string;
+  references: string[];
+  imageCount: number;
+  size: string;
+  primary: ImageProvider;
+  fallback: ImageProvider | null;
+  deadline: number;
+}) {
+  try {
+    return await callOneProvider(params.kind, params.primary, params);
+  } catch (primaryErr: any) {
+    const canFallback =
+      !!params.fallback &&
+      params.fallback.configured &&
+      params.fallback.id !== params.primary.id &&
+      Date.now() < params.deadline;
+    if (!canFallback) throw primaryErr;
+
+    const fb = params.fallback as ImageProvider;
+    const result = await callOneProvider(params.kind, fb, params);
+    return {
+      images: result.images.map((img) => ({ ...img, label: `[备用:${fb.label}] ${img.label}` })),
+      attempts: result.attempts,
+    };
+  }
 }
 
 async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
@@ -578,17 +859,6 @@ async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item
   return results;
 }
 
-function deriveRequestedImageSize(rawSize: string, ratio: string) {
-  const base = String(rawSize || '1024x1024').trim();
-  const cleanRatio = String(ratio || '1:1').trim();
-  const sizeMap: Record<string, Record<string, string>> = {
-    '1024x1024': { '1:1': '1024x1024', '3:4': '880x1168', '4:3': '1168x880', '9:16': '768x1365', '16:9': '1365x768' },
-    '1536x1536': { '1:1': '1536x1536', '3:4': '1320x1752', '4:3': '1752x1320', '9:16': '1152x2048', '16:9': '2048x1152' },
-    '2048x2048': { '1:1': '2048x2048', '3:4': '1760x2336', '4:3': '2336x1760', '9:16': '1536x2730', '16:9': '2730x1536' },
-  };
-  return sizeMap[base]?.[cleanRatio] || base;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const { user, profile, supabaseAdmin } = await getCurrentUser(req);
@@ -598,10 +868,32 @@ export async function POST(req: NextRequest) {
     const imageConfig = await getApiConfig(supabaseAdmin, profile, 'image');
     const imageRatio = String(body.imageRatio || '1:1');
     const requestedImageSize = deriveRequestedImageSize(String(body.imageSize || imageConfig.size || '1024x1024'), imageRatio);
-    const runImageConfig = { ...imageConfig, size: requestedImageSize };
+
+    // === 多供应商：把原有 openai 配置 + .env 里的 gemini 配置组装成「可自由选择」的列表 ===
+    // requestDeadline 是本次请求的总时间预算，所有上游调用都不得越过它（防止拖过网关超时变成 502）。
+    const requestDeadline = Date.now() + REQUEST_BUDGET_MS;
+    const openaiProvider = buildOpenAiProvider({
+      baseUrl: imageConfig.baseUrl,
+      apiKey: imageConfig.apiKey,
+      defaultModel: imageConfig.defaultModel,
+      models: imageConfig.models,
+      groupName: imageConfig.groupName,
+    });
+    const geminiProvider = getGeminiProviderFromEnv(getEnv);
+    const providerMap: Record<string, ImageProvider> = { openai: openaiProvider, gemini: geminiProvider };
+    const { active: activeProvider } = resolveActiveProvider(providerMap, body.provider);
+    // 自动故障转移：默认关闭；置 IMAGE_PROVIDER_FALLBACK=true 时主供应商失败会自动切到另一家。
+    // 前端自动重试时会在前几次请求传 allowProviderFallback=false，确保先重试主供应商，
+    // 最后一次才允许切 Gemini 兜底，避免同一张图过早触发备用供应商。
+    const fallbackAllowedByRequest = body.allowProviderFallback !== false;
+    const fallbackEnabled =
+      fallbackAllowedByRequest && ['1', 'true', 'yes'].includes(getEnv('IMAGE_PROVIDER_FALLBACK').trim().toLowerCase());
+    const fallbackProvider: ImageProvider | null = fallbackEnabled
+      ? (activeProvider.id === 'gemini' ? openaiProvider : geminiProvider)
+      : null;
 
     const module = String(body.module || body.mode || 'image_to_image');
-    const model = String(body.model || imageConfig.defaultModel || 'gpt-image-2-all');
+    const model = pickModelForProvider(activeProvider, String(body.model || activeProvider.defaultModel || 'gpt-image-2-all'));
     const rawPrompt = String(body.prompt || '').trim();
     const negativePrompt = String(body.negativePrompt || '').trim();
 
@@ -613,8 +905,14 @@ export async function POST(req: NextRequest) {
     const editTargets: string[] = Array.isArray(body.editTargets) ? body.editTargets.filter(Boolean) : [];
     const editGuides: string[] = Array.isArray(body.editGuides) ? body.editGuides.filter(Boolean) : [];
     const batchSlots: any[] = Array.isArray(body.batchSlots) ? body.batchSlots : [];
+    const promptEntries: UsagePromptEntry[] = [];
+    const rememberPrompt = (label: string, prompt: string) => {
+      if (!prompt) return;
+      promptEntries.push({ label, prompt });
+    };
 
-    const isMockMode = getEnv('AI_MOCK_MODE') !== 'false';
+    const mockEnv = getEnv('AI_MOCK_MODE').trim().toLowerCase();
+    const isMockMode = mockEnv === 'true' || mockEnv === '1';
 
     if (isMockMode) {
       let mockCount = imageCount;
@@ -626,18 +924,34 @@ export async function POST(req: NextRequest) {
         label: `MOCK 生成 ${index + 1}`,
         revised_prompt: rawPrompt,
       }));
+      const storedImages = await persistGeneratedImages(images);
+      rememberPrompt('MOCK', buildEnhancedPrompt(rawPrompt, negativePrompt, references.length > 0 || editTargets.length > 0));
+      const usagePrompt = buildUsageLogPrompt({
+        module,
+        rawPrompt,
+        negativePrompt,
+        sentPrompts: promptEntries,
+        templateName: body.templateName || null,
+      });
 
       await supabaseAdmin.from('usage_logs').insert({
         user_id: profile.id,
-        email: profile.email || user.email,
+        username: profile.username || user.username,
         action: module,
         model,
         image_count: images.length,
-        prompt: null,
-        result_url: null,
+        prompt: usagePrompt,
+        result_url: storedImages[0]?.src || images[0]?.url || null,
         api_group_id: imageConfig.groupId || null,
         api_group_name: imageConfig.groupName || null,
-        metadata: { mock: true, imageRatio, imageSize: requestedImageSize, keySource: imageConfig.source },
+        metadata: {
+          mock: true,
+          provider: activeProvider.id,
+          imageRatio,
+          imageSize: requestedImageSize,
+          keySource: imageConfig.source,
+          images: storedImages,
+        },
       });
 
       return NextResponse.json({
@@ -649,7 +963,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    let images: Array<{ url: string; label: string; revised_prompt?: string }> = [];
+    let images: GeneratedImageResult[] = [];
     const errors: string[] = [];
     let totalAttempts = 0;
 
@@ -658,16 +972,25 @@ export async function POST(req: NextRequest) {
       const slotResults = await runWithConcurrency(batchSlots, GEN_CONCURRENCY, async (slot) => {
         const slotRefs: string[] = slot.reference ? [slot.reference] : [];
         const enhancedPrompt = buildEnhancedPrompt(slot.prompt || rawPrompt, negativePrompt, slotRefs.length > 0);
+        rememberPrompt(slot.name || '批量图位', enhancedPrompt);
         try {
-          const result = slotRefs.length
-            ? await callImageEditApi({ prompt: enhancedPrompt, model, references: slotRefs, config: runImageConfig })
-            : await callImageGenerationApi({ prompt: enhancedPrompt, model, imageCount: 1, config: runImageConfig });
+          const result = await callImageWithProviders({
+            kind: slotRefs.length ? 'edit' : 'gen',
+            prompt: enhancedPrompt,
+            requestedModel: model,
+            references: slotRefs,
+            imageCount: 1,
+            size: requestedImageSize,
+            primary: activeProvider,
+            fallback: fallbackProvider,
+            deadline: requestDeadline,
+          });
           totalAttempts += result.attempts;
           return result.images.map((img) => ({ ...img, label: slot.name ? `${slot.name}：${img.label}` : img.label }));
         } catch (err: any) {
           const msg = err?.message || String(err);
           errors.push(`${slot.name || '图位'}：${msg}`);
-          return [{ url: '', label: `${slot.name || '图位'}：生成失败 - ${msg}` }];
+          return [{ url: '', label: `${slot.name || '图位'}：生成失败 - ${msg}`, failed: true, error: msg }];
         }
       });
       slotResults.forEach((arr) => images.push(...arr));
@@ -678,18 +1001,29 @@ export async function POST(req: NextRequest) {
       }
 
       const enhancedPrompt = buildEnhancedPrompt(rawPrompt, negativePrompt, true);
+      rememberPrompt('局部修改', enhancedPrompt);
 
       const tasks = editTargets.map((target, idx) => ({ target, idx }));
       const taskResults = await runWithConcurrency(tasks, GEN_CONCURRENCY, async ({ target, idx }) => {
         try {
           const refs = [target, ...editGuides];
-          const result = await callImageEditApi({ prompt: enhancedPrompt, model, references: refs, config: runImageConfig });
+          const result = await callImageWithProviders({
+            kind: 'edit',
+            prompt: enhancedPrompt,
+            requestedModel: model,
+            references: refs,
+            imageCount: 1,
+            size: requestedImageSize,
+            primary: activeProvider,
+            fallback: fallbackProvider,
+            deadline: requestDeadline,
+          });
           totalAttempts += result.attempts;
           return result.images.map((img) => ({ ...img, label: `局部修改 ${idx + 1}/${editTargets.length}：${img.label}` }));
         } catch (err: any) {
           const msg = err?.message || String(err);
           errors.push(`待修改图 ${idx + 1}：${msg}`);
-          return [{ url: '', label: `待修改图 ${idx + 1}：生成失败 - ${msg}` }];
+          return [{ url: '', label: `待修改图 ${idx + 1}：生成失败 - ${msg}`, failed: true, error: msg }];
         }
       });
       taskResults.forEach((arr) => images.push(...arr));
@@ -697,37 +1031,57 @@ export async function POST(req: NextRequest) {
       // === 跨境模仿出图：把主图 + 指定参考图作为「多参考」一起传给模型，生成 imageCount 张 ===
       // 这样产品主体来自主图、模仿目标来自指定参考图，比只用单张参考更贴合需求。
       const enhancedPrompt = buildEnhancedPrompt(rawPrompt, negativePrompt, references.length > 0);
+      rememberPrompt(body.planName || body.templateName || '跨境出图', enhancedPrompt);
       const tasks = Array.from({ length: imageCount });
       const taskResults = await runWithConcurrency(tasks, GEN_CONCURRENCY, async (_, idx) => {
         try {
-          const result = references.length
-            ? await callImageEditApi({ prompt: enhancedPrompt, model, references, config: runImageConfig })
-            : await callImageGenerationApi({ prompt: enhancedPrompt, model, imageCount: 1, config: runImageConfig });
+          const result = await callImageWithProviders({
+            kind: references.length ? 'edit' : 'gen',
+            prompt: enhancedPrompt,
+            requestedModel: model,
+            references,
+            imageCount: 1,
+            size: requestedImageSize,
+            primary: activeProvider,
+            fallback: fallbackProvider,
+            deadline: requestDeadline,
+          });
           totalAttempts += result.attempts;
           return result.images.map((img) => ({ ...img, label: `跨境出图 ${idx + 1}/${imageCount}：${img.label}` }));
         } catch (err: any) {
           const msg = err?.message || String(err);
           errors.push(`第 ${idx + 1} 张：${msg}`);
-          return [{ url: '', label: `第 ${idx + 1} 张：生成失败 - ${msg}` }];
+          return [{ url: '', label: `第 ${idx + 1} 张：生成失败 - ${msg}`, failed: true, error: msg }];
         }
       });
       taskResults.forEach((arr) => images.push(...arr));
     } else {
       // === 图生图：references 按顺序 1-1 对应 ===
       const enhancedPrompt = buildEnhancedPrompt(rawPrompt, negativePrompt, references.length > 0);
+      rememberPrompt(references.length ? '图生图' : '文生图', enhancedPrompt);
 
       if (references.length === 0) {
         // 纯文生图
         const tasks = Array.from({ length: imageCount });
         const taskResults = await runWithConcurrency(tasks, GEN_CONCURRENCY, async (_, idx) => {
           try {
-            const result = await callImageGenerationApi({ prompt: enhancedPrompt, model, imageCount: 1, config: runImageConfig });
+            const result = await callImageWithProviders({
+              kind: 'gen',
+              prompt: enhancedPrompt,
+              requestedModel: model,
+              references: [],
+              imageCount: 1,
+              size: requestedImageSize,
+              primary: activeProvider,
+              fallback: fallbackProvider,
+              deadline: requestDeadline,
+            });
             totalAttempts += result.attempts;
             return result.images.map((img) => ({ ...img, label: `生成 ${idx + 1}/${imageCount}：${img.label}` }));
           } catch (err: any) {
             const msg = err?.message || String(err);
             errors.push(`第 ${idx + 1} 张：${msg}`);
-            return [{ url: '', label: `第 ${idx + 1} 张：生成失败 - ${msg}` }];
+            return [{ url: '', label: `第 ${idx + 1} 张：生成失败 - ${msg}`, failed: true, error: msg }];
           }
         });
         taskResults.forEach((arr) => images.push(...arr));
@@ -741,11 +1095,16 @@ export async function POST(req: NextRequest) {
 
         const taskResults = await runWithConcurrency(tasks, GEN_CONCURRENCY, async ({ ref, refIndex, idx }) => {
           try {
-            const result = await callImageEditApi({
+            const result = await callImageWithProviders({
+              kind: 'edit',
               prompt: enhancedPrompt,
-              model,
+              requestedModel: model,
               references: [ref],
-              config: runImageConfig,
+              imageCount: 1,
+              size: requestedImageSize,
+              primary: activeProvider,
+              fallback: fallbackProvider,
+              deadline: requestDeadline,
             });
             totalAttempts += result.attempts;
             return result.images.map((img) => ({
@@ -755,7 +1114,7 @@ export async function POST(req: NextRequest) {
           } catch (err: any) {
             const msg = err?.message || String(err);
             errors.push(`第 ${idx + 1} 张（参考图 ${refIndex + 1}）：${msg}`);
-            return [{ url: '', label: `第 ${idx + 1} 张（参考图 ${refIndex + 1}）：生成失败 - ${msg}` }];
+            return [{ url: '', label: `第 ${idx + 1} 张（参考图 ${refIndex + 1}）：生成失败 - ${msg}`, failed: true, error: msg }];
           }
         });
         taskResults.forEach((arr) => images.push(...arr));
@@ -763,26 +1122,51 @@ export async function POST(req: NextRequest) {
     }
 
     const successImages = images.filter((img) => img.url);
+    const failedImages = images
+      .filter((img) => !img.url)
+      .map((img, index) => {
+        const error = cleanFailureMessage(img.error || img.label || `第 ${index + 1} 张生成失败`);
+        return { ...img, failed: true, error };
+      });
+    const failureMessages = uniqueFailureMessages(
+      failedImages.length ? failedImages.map((img) => img.error || img.label) : errors
+    );
+    const responseImages = images.map((img) => {
+      if (img.url) return img;
+      const error = cleanFailureMessage(img.error || img.label || '生成失败，未返回图片');
+      return { ...img, failed: true, error };
+    });
+    const storedImages = await persistGeneratedImages(successImages);
+    const usagePrompt = buildUsageLogPrompt({
+      module,
+      rawPrompt,
+      negativePrompt,
+      sentPrompts: promptEntries,
+      templateName: body.templateName || null,
+    });
 
     await supabaseAdmin.from('usage_logs').insert({
       user_id: profile.id,
-      email: profile.email || user.email,
+      username: profile.username || user.username,
       action: module,
       model,
       image_count: successImages.length,
-      prompt: null,
-      result_url: null,
+      prompt: usagePrompt,
+      result_url: storedImages[0]?.src || successImages[0]?.url || null,
       api_group_id: imageConfig.groupId || null,
       api_group_name: imageConfig.groupName || null,
       attempt_count: totalAttempts || 1,
       metadata: {
         mock: false,
+        provider: activeProvider.id,
         module,
         imageRatio,
         imageSize: requestedImageSize,
         keySource: imageConfig.source,
         keySourceName: imageConfig.groupName,
-        errors: compactErrorList(errors),
+        errors: failureMessages,
+        failed: failedImages,
+        images: storedImages,
         attempts: totalAttempts,
         referenceCount: references.length,
         editTargetCount: editTargets.length,
@@ -792,11 +1176,28 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    if (successImages.length === 0) {
+      const errorMessage = failureMessages[0] || '上游出图失败：未返回可用图片。';
+      return NextResponse.json({
+        ok: false,
+        mock: false,
+        error: errorMessage,
+        errors: failureMessages,
+        failed: failedImages,
+        images: responseImages,
+        image_url: null,
+        result_url: null,
+        keySource: imageConfig.source,
+        keySourceName: imageConfig.groupName,
+      }, { status: 502 });
+    }
+
     return NextResponse.json({
-      ok: true, mock: false, images,
+      ok: true, mock: false, images: responseImages,
       image_url: successImages[0]?.url || null,
       result_url: successImages[0]?.url || null,
-      errors: errors.length ? errors : undefined,
+      errors: failureMessages.length ? failureMessages : undefined,
+      failed: failedImages.length ? failedImages : undefined,
       keySource: imageConfig.source,
       keySourceName: imageConfig.groupName,
     });
